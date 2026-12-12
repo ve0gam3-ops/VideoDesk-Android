@@ -1,0 +1,52 @@
+name: Build signed Video Desk APK
+on:
+  workflow_dispatch:
+    inputs:
+      version_code:
+        description: 'Increasing integer, e.g. 1, 2, 3'
+        required: true
+        default: '1'
+      version_name:
+        description: 'Display version, e.g. 1.0.0'
+        required: true
+        default: '1.0.0'
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install platform
+        run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0'
+      - name: Build signed APK
+        env:
+          KEY_B64: ${{ secrets.VD_KEYSTORE_BASE64 }}
+          VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
+          VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
+          VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
+          VD_VERSION_CODE: ${{ inputs.version_code }}
+          VD_VERSION_NAME: ${{ inputs.version_name }}
+        run: |
+          set -euo pipefail
+          test -n "$KEY_B64"
+          [[ "$VD_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+          [[ "$VD_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          export VD_KEYSTORE="$RUNNER_TEMP/videodesk.jks"
+          trap 'rm -f "$VD_KEYSTORE"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$VD_KEYSTORE"
+          gradle assembleRelease --no-daemon
+          cp app/build/outputs/apk/release/app-release.apk VideoDesk.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose VideoDesk.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoDesk-APK
+          path: VideoDesk.apk
