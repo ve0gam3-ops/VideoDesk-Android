@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+ <style name="RoyalDialogDark" parent="android:style/Theme.Material.Dialog.Alert">
+  <item name="android:colorAccent">#F6C75C</item><item name="android:colorBackgroundFloating">#151E31</item><item name="android:colorBackground">#151E31</item>
+  <item name="android:textColorPrimary">#F9F5E9</item><item name="android:textColorSecondary">#A9B7CF</item><item name="android:windowBackground">@drawable/vd_dialog_dark</item>
+ </style>
+ <style name="RoyalDialogLight" parent="android:style/Theme.Material.Light.Dialog.Alert">
+  <item name="android:colorAccent">#174D96</item><item name="android:colorBackgroundFloating">#FFFFFF</item><item name="android:colorBackground">#FFFFFF</item>
+  <item name="android:textColorPrimary">#17243B</item><item name="android:textColorSecondary">#4F6078</item><item name="android:windowBackground">@drawable/vd_dialog_light</item>
+ </style>
+</resources>
