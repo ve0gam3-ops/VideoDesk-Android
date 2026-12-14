@@ -12,11 +12,11 @@ on:
       version_code:
         description: 'Increasing integer, e.g. 1, 2, 3'
         required: true
-        default: '5'
+        default: '6'
       version_name:
         description: 'Display version, e.g. 1.0.0'
         required: true
-        default: '1.2.1'
+        default: '1.2.2'
 permissions:
   contents: read
 jobs:
@@ -53,8 +53,8 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: ${{ inputs.version_code || '5' }}
-          VD_VERSION_NAME: ${{ inputs.version_name || '1.2.1' }}
+          VD_VERSION_CODE: ${{ inputs.version_code || '6' }}
+          VD_VERSION_NAME: ${{ inputs.version_name || '1.2.2' }}
         run: |
           set -euo pipefail
           test -n "$KEY_B64"
