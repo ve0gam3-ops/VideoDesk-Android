@@ -330,7 +330,7 @@ public class MainActivity extends Activity {
         Uri dest=DocumentsContract.createDocument(getContentResolver(),parent,mime,unique);if(dest==null)throw new IOException("Cannot create file in selected folder. Choose another folder.");
         long total=file.length(),written=0,last=0;try{try(InputStream in=new FileInputStream(file);OutputStream out=getContentResolver().openOutputStream(dest,"w")){if(out==null)throw new IOException("Cannot open selected folder file");byte[] buffer=new byte[65536];int n;while((n=in.read(buffer))!=-1){if(cancelled)throw new IOException("Cancelled");out.write(buffer,0,n);written+=n;long now=SystemClock.elapsedRealtime();if(now-last>=500){last=now;final long copied=written;ui(()->{if(!cancelled){conversion.setProgress(total>0?(int)Math.min(99,copied*100.0/total):0);status.setText(size(copied)+" / "+size(total)+" saved");}});}}if(written!=total)throw new IOException("Incomplete file copy");}if(cancelled)throw new IOException("Cancelled");return dest;}catch(Exception e){try{DocumentsContract.deleteDocument(getContentResolver(),dest);}catch(Exception ignored){}throw e;}
     }
-    private void cancel(){queue.clear();refreshQueue();cancelled=true;Process local=studioProcess;if(local!=null)local.destroy();String id=processId;if(id!=null)new Thread(()->{try{YoutubeDL.getInstance().destroyProcessById(id);}catch(Exception ignored){}}).start();if(busy){stage.setText("Cancelling");say("Stopping the current operation…",R.drawable.chibi_sad);}}
+    private void cancel(){queue.clear();refreshQueue();cancelled=true;java.lang.Process local=studioProcess;if(local!=null)local.destroy();String id=processId;if(id!=null)new Thread(()->{try{YoutubeDL.getInstance().destroyProcessById(id);}catch(Exception ignored){}}).start();if(busy){stage.setText("Cancelling");say("Stopping the current operation…",R.drawable.chibi_sad);}}
     private void rememberDownload(Uri uri,String name,String key){try{JSONArray old=new JSONArray(options().getString("history","[]"));JSONArray next=new JSONArray();next.put(new JSONObject().put("uri",uri.toString()).put("name",name).put("key",key));for(int i=0;i<Math.min(old.length(),49);i++)next.put(old.getJSONObject(i));options().edit().putString("history",next.toString()).apply();}catch(JSONException ignored){}}
     private String readableTitle(String name){return name.replaceFirst("\\s*\\[[0-9]+-[0-9]+s\\](?=\\.[^.]+$)","").replaceFirst("\\s*\\[[A-Za-z0-9_-]{11}\\](?=\\.[^.]+$)","").replaceFirst("\\.[^.]+$","");}
     private String readableRange(String name){java.util.regex.Matcher m=java.util.regex.Pattern.compile("\\[([0-9]+)-([0-9]+)s\\]").matcher(name);try{if(m.find())return clock(Long.parseLong(m.group(1)))+" – "+clock(Long.parseLong(m.group(2)));}catch(Exception ignored){}return "Full media";}
@@ -347,7 +347,7 @@ public class MainActivity extends Activity {
     @Override protected void onDestroy(){closed=true;if(mascotTone!=null){mascotTone.release();mascotTone=null;}cancel();executor.shutdownNow();thumbnailExecutor.shutdownNow();super.onDestroy();}
     // Royal Studio additions. Existing download queue remains sequential.
     private static final int STUDIO_PICK=61, BACKUP_WRITE=62, BACKUP_READ=63;
-    private volatile Process studioProcess;
+    private volatile java.lang.Process studioProcess;
     private JSONArray previewChapters;
     private int studioMode=0;
     private String studioOutput="mp4";
