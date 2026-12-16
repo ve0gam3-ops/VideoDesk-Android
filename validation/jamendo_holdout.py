@@ -23,7 +23,7 @@ def get_archive(meta,work,kind,part):
     expected=checksums(meta/"data/download"/f"autotagging_moodtheme_{kind}_sha256_tars.txt")[name]
     target=work/name
     url=f"{BASE}/{kind}/{name}"
-    # Retain partial bytes between bounded attempts. Never retry HTTP errors.
+    # Retain partial bytes between bounded attempts. Back off on transient server failures.
     import os
     cache=pathlib.Path(os.environ.get("VD_ARCHIVE_CACHE",str(work)))
     cache.mkdir(parents=True,exist_ok=True)
@@ -35,9 +35,9 @@ def get_archive(meta,work,kind,part):
         for attempt in range(3):
             before=target.stat().st_size if target.exists() else 0
             if before>=cap:raise ValueError("Archive exceeds size limit")
-            cmd=["curl","--fail","--show-error","--silent","--location","--proto","=https","--proto-redir","=https","--connect-timeout","25","--max-time","900","--max-filesize",str(cap),"--speed-limit","16384","--speed-time","90"]
+            cmd=["curl","--retry","3","--retry-delay","45","--retry-max-time","240","--fail","--show-error","--silent","--location","--proto","=https","--proto-redir","=https","--connect-timeout","25","--max-time","900","--max-filesize",str(cap),"--speed-limit","16384","--speed-time","90"]
             if before:cmd+=["--continue-at","-"]
-            proc=subprocess.run(cmd+[url,"-o",str(target)],timeout=925)
+            proc=subprocess.run(cmd+[url,"-o",str(target)],timeout=1180)
             after=target.stat().st_size if target.exists() else 0
             if after>cap:raise ValueError("Archive exceeds size limit")
             if proc.returncode==0:break
@@ -113,14 +113,15 @@ def main(meta,out):
             selected=[];artists=set();titles=set()
             def download(part):
                 return get_archive(meta,work,"audio-low",part)
-            for parts in (["02","03","04"],["05","06","07"]):
-                with concurrent.futures.ThreadPoolExecutor(3) as pool:
+            for parts in ([part] for part in ("02","03","04","05","06","07")):
+                with concurrent.futures.ThreadPoolExecutor(1) as pool:
                     transfers=[pool.submit(download,part) for part in parts]
                     for part,future in zip(parts,transfers):
                         try:
                             archive,report["archives"][part]=future.result()
                         except Exception as err:
                             print(part,str(err)[:240],flush=True)
+                            if "curl 22" in str(err):raise
                             continue
                         with tarfile.open(archive,"r:*") as tar:
                             members=member_map(tar)
