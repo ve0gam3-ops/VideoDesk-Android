@@ -1,6 +1,6 @@
 """Non-blocking diagnostics for the public metadata services. Never log lyrics or response bodies."""
 import concurrent.futures
-import json
+import json, time
 import urllib.request
 
 def fetch(url):
@@ -13,8 +13,11 @@ def fetch(url):
 def probe(name):
     try:
         if name == 'Commons':
-            data = json.loads(fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url%7Cmime&gsrsearch=Beethoven%20filetype%3Aaudio'))
-            rows = [p['imageinfo'][0]['url'] for p in data['query']['pages'] if p.get('imageinfo')]
+            for retry in range(3):
+                data = json.loads(fetch('https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url%7Cmime&gsrsearch=Beethoven%20filetype%3Aaudio'))
+                if 'busy' not in data.get('error',{}).get('code',''):break
+                time.sleep(retry+1)
+            rows = [p['imageinfo'][0]['url'].split('?')[0] for p in data['query']['pages'] if p.get('imageinfo')]
             hits = [u for u in rows if u.startswith('https://upload.wikimedia.org/wikipedia/commons/') and u.lower().endswith(('.ogg','.oga','.opus','.mp3','.flac','.wav','.m4a'))]
         elif name == 'Spotify':
             page = fetch('https://open.spotify.com/embed/track/6pv2nnWVOXg6Vn6fJyeifT')

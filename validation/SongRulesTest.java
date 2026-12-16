@@ -13,6 +13,10 @@ public class SongRulesTest {
         check(SongRules.translation(l,0,2000).equals("ハロー"));
         check(SongRules.translation(l,0,3000).isEmpty());
         check(SongRules.translation(SongRules.parse("First\nSecond"),1,2000).equals("Second"));
+        String wav="https://upload.wikimedia.org/wikipedia/commons/4/41/Overt%C3%BCre.ogg";
+        check(SongRules.commonsUrl(wav+"?utm_source=commons").equals(wav));
+        check(SongRules.commonsUrl(wav+".html?name=.wav").isEmpty());
+        check(SongRules.commonsUrl("https://example.org/test.ogg").isEmpty());
         check(SongRules.clock(210000).equals("3:30"));
         for(int i=180;i<=240;i++)check(SongRules.matches("ハロー","Sou",210000,"ハロー","Sou",1000L*i)==(Math.abs(i-210)<=2));
         check(!SongRules.matches("SPECIALZ","King Gnu",238000,"SPECIALZ","Cover",238000));

@@ -76,7 +76,7 @@ jobs:
           print("Selectable search results",len(valid))
           assert any("Sou".lower() in (str(r.get("channel"))+" "+r["title"]).lower() and "ハロー" in r["title"] for r in valid)
           PY
-      - name: Check catalogue and lyrics availability
+      - name: Check catalogues, Commons audio URLs and lyrics availability
         run: python3 validation/provider_probe.py
       - name: Build signed APK
         env:

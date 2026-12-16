@@ -56,6 +56,12 @@ final class SongRules {
     static boolean matches(String t,String a,long ms,String name,String artist,long actual){
         return AudioRank.same(t,name)&&AudioRank.same(a,artist)&&AudioRank.within(ms,actual);
     }
+    static String commonsUrl(String value){
+        if(value==null||!value.startsWith("https://upload.wikimedia.org/wikipedia/commons/"))return "";
+        String audio=value.split("[?#]",2)[0];
+        if(audio.contains("/../")||audio.contains("\\")||audio.toLowerCase(Locale.ROOT).contains("%2e"))return "";
+        return audio.toLowerCase(Locale.ROOT).matches(".*\\.(ogg|oga|opus|mp3|flac|wav|m4a)")?audio:"";
+    }
     static String clock(long ms){
         if(ms<0)return "–:––";
         return String.format(Locale.ROOT,"%d:%02d",ms/60000,ms/1000%60);

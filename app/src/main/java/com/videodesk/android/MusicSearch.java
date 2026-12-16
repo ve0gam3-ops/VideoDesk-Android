@@ -42,6 +42,11 @@ final class MusicSearch {
         if(source.equals("Commons")){
             String url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url%7Cmime&gsrsearch="+Uri.encode(q+" filetype:audio");
             JSONObject root=new JSONObject(get(url));
+            for(int retry=1;retry<=2&&root.has("error");retry++){
+                if(!root.getJSONObject("error").optString("code").contains("busy"))break;
+                Thread.sleep(900L*retry);
+                root=new JSONObject(get(url));
+            }
             if(root.has("error"))throw new IOException();
             if(!root.has("query"))return hits;
             JSONArray pages=root.getJSONObject("query").getJSONArray("pages");
@@ -49,8 +54,8 @@ final class MusicSearch {
                 JSONObject page=pages.getJSONObject(i);
                 if(!page.has("imageinfo"))continue;
                 JSONObject info=page.getJSONArray("imageinfo").getJSONObject(0);
-                String audio=info.getString("url");
-                if(!audio.startsWith("https://upload.wikimedia.org/wikipedia/commons/")||!audio.toLowerCase(Locale.ROOT).matches(".*\\.(ogg|oga|opus|mp3|flac|wav|m4a)"))continue;
+                String audio=SongRules.commonsUrl(info.getString("url"));
+                if(audio.isEmpty())continue;
                 hits.add(new Hit(page.getString("title").replaceFirst("^File:",""),"",source,0,
                     "https://commons.wikimedia.org/?curid="+page.getLong("pageid"),audio));
             }
