@@ -1,7 +1,7 @@
-name: Build signed Video Desk 1.7.4 test artifact
+name: Build signed Video Desk 2.0.0 test artifact
 on:
   push:
-    branches: [vd-1.7-signed-preview]
+    branches: [vd-2.0-music-preview]
     paths: ['.github/workflows/signed-matching-preview.yml']
   workflow_dispatch:
 permissions:
@@ -21,6 +21,8 @@ jobs:
           mkdir -p /tmp/vd-classes
           P=app/src/main/java/com/videodesk/android
           javac -encoding UTF-8 --release 8 -d /tmp/vd-classes "$P/RecordingMatcher.java" "$P/AudioIdentity.java" "$P/MusicSourcePolicy.java" validation/MatchingSmoke.java "$P/AudioRank.java" validation/AudioRankTest.java
+          javac --release 8 -cp /tmp/vd-classes -d /tmp/vd-classes "$P/SongRules.java" validation/SongRulesTest.java
+          java -cp /tmp/vd-classes com.videodesk.android.SongRulesTest
           java -cp /tmp/vd-classes com.videodesk.android.MatchingSmoke
           java -cp /tmp/vd-classes com.videodesk.android.AudioRankTest
       - uses: gradle/actions/setup-gradle@v4
@@ -49,7 +51,7 @@ jobs:
           from pathlib import Path
           import subprocess,json,re
           src=Path("app/src/main/java/com/videodesk/android/MainActivity.java").read_text()
-          assert src.count("searchAudioSources(")==4
+          assert src.count("searchAudioSources(")==5
           assert 'new String[]{"IN","US","JP"}' in src
           flow=src.split("private void searchAudioSources(")[1].split("private void music()")[0]
           assert flow.count("submit(")==1 and flow.index('setPositiveButton("I have permission"')<flow.index("submit(")
@@ -60,7 +62,7 @@ jobs:
           assert 'verifyMusicJob(job,result,dir);' in src and src.index('verifyMusicJob(job,result,dir);')<src.index('Uri saved=saveMedia(files[0])')
           assert 'AudioRank.within(job.expectedAudioMs,duration)' in src and 'comparison.verdict!=AudioIdentity.Verdict.SIMILAR_AUDIO' in src
           assert 'Provided to YouTube' in flow and 'AudioRank.identity' in flow and 'No exact match found' in flow
-          print("PASS: three search entry points, audio policy, confirmation and JP checks")
+          print("PASS: four search entry points, audio policy, confirmation and JP checks")
           query='ytsearch20:"ハロー" "Sou" "Provided to YouTube"'
           topic=subprocess.run(["python3","app/src/main/assets/vd-yt-dlp","--flat-playlist","--skip-download","--dump-single-json","--socket-timeout","12","--retries","1",query],capture_output=True,text=True,timeout=90,check=True)
           matches=[item for item in json.loads(topic.stdout)["entries"] if item and item.get("id")=="1HO7O9O5pHM" and item.get("title")=="ハロー" and item.get("channel") in ("Sou","Sou - Topic") and abs(item.get("duration",0)-210)<=2]
@@ -80,8 +82,8 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '17'
-          VD_VERSION_NAME: '1.7.4'
+          VD_VERSION_CODE: '18'
+          VD_VERSION_NAME: '2.0.0'
         run: |
           set -euo pipefail
           test -n "$KEY_B64"
@@ -104,11 +106,11 @@ jobs:
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='17' versionName='1.7.4'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='18' versionName='2.0.0'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: VideoDesk-1.7.4-signed-preview
+          name: VideoDesk-2.0.0-signed-preview
           path: |
             VideoDesk.apk
             VideoDesk.apk.sha256

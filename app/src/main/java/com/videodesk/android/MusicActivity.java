@@ -1,0 +1,499 @@
+package com.videodesk.android;
+
+import android.app.*;
+import android.content.*;
+import android.graphics.*;
+import android.graphics.drawable.GradientDrawable;
+import android.media.MediaMetadataRetriever;
+import android.net.Uri;
+import android.os.*;
+import android.provider.OpenableColumns;
+import android.view.*;
+import android.widget.*;
+import androidx.media3.common.*;
+import androidx.media3.session.MediaController;
+import androidx.media3.session.SessionToken;
+import com.google.common.util.concurrent.ListenableFuture;
+import org.json.*;
+import java.io.*;
+import java.util.*;
+import java.util.concurrent.*;
+
+public final class MusicActivity extends Activity {
+    private int ink=0xfff5f6ff,muted=0xffa9bdd9,accent=0xffffd583,panel=0xff172943,bg=0xff091322,blue=0xff235ddb;
+    private final Handler main=new Handler(Looper.getMainLooper());
+    private final ExecutorService io=Executors.newFixedThreadPool(4);
+    private ListenableFuture<MediaController> future;
+    private MediaController player;
+    private SharedPreferences prefs;
+    private LinearLayout body,tabs,verses,card;
+    private ScrollView scroll;
+    private TextView title,credit,time,source,offset;
+    private Button play;
+    private SeekBar seek;
+    private int page=-1,epoch,highlight=-1,shift;
+    private boolean dragging;
+    private String current="",pending="",query="",exportText="";
+    private List<SongRules.Line> lines=Collections.emptyList();
+    private final String[] sections={"Library","Search","Queue","Lyrics"};
+    private final String[] providers={"Apple IN","Apple JP","Commons"};
+    private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
+    private LinearLayout box(boolean horizontal){
+        LinearLayout v=new LinearLayout(this);
+        v.setOrientation(horizontal?LinearLayout.HORIZONTAL:LinearLayout.VERTICAL);
+        v.setGravity(horizontal?Gravity.CENTER_VERTICAL:Gravity.START);
+        return v;
+    }
+    private GradientDrawable shade(int color){
+        GradientDrawable d=new GradientDrawable();d.setColor(color);d.setCornerRadius(dp(16));return d;
+    }
+    private TextView text(String s,int size,int color){
+        TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);
+        t.setPadding(dp(6),dp(5),dp(6),dp(5));
+        if(size>=17)t.setTypeface(Typeface.DEFAULT_BOLD);
+        return t;
+    }
+    private Button button(String label,Runnable action){
+        Button b=new Button(this);b.setAllCaps(false);b.setText(label);b.setTextSize(14);
+        b.setMinimumWidth(0);b.setMinWidth(0);b.setMinimumHeight(dp(48));b.setMinHeight(dp(48));
+        b.setTextColor(ink);b.setPadding(dp(7),dp(4),dp(7),dp(4));
+        b.setBackground(new android.graphics.drawable.RippleDrawable(android.content.res.ColorStateList.valueOf(0x4487caff),shade(panel),null));
+        b.setOnClickListener(v->action.run());return b;
+    }
+    private void flex(LinearLayout row,View v){
+        LinearLayout.LayoutParams p=new LinearLayout.LayoutParams(0,-2,1);p.setMargins(dp(2),dp(3),dp(2),dp(3));row.addView(v,p);
+    }
+    private void row(LinearLayout container,View... children){
+        LinearLayout r=box(true);for(View v:children)flex(r,v);container.addView(r);
+    }
+    private void say(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
+    private void info(String name,String s){new AlertDialog.Builder(this).setTitle(name).setMessage(s).setPositiveButton("OK",null).show();}
+    private void note(String s){body.addView(text(s,14,muted));}
+    private boolean ready(){return player!=null&&player.isConnected();}
+    private MediaItem item(){return ready()?player.getCurrentMediaItem():null;}
+    private static String str(CharSequence v){return v==null?"":v.toString();}
+    private static String origin(MediaItem m){Bundle b=m.mediaMetadata.extras;return b==null?"Unknown source":b.getString("source","Unknown source");}
+    @Override public void onCreate(Bundle saved){
+        super.onCreate(saved);
+        prefs=getSharedPreferences("music_v2",MODE_PRIVATE);
+        if(getSharedPreferences("vd_options",0).getBoolean("light",false)){
+            ink=0xff14223b;muted=0xff435876;accent=0xff815209;panel=0xffe3edff;bg=0xfff7f9ff;
+            getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR|View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR);
+        }
+        if(saved!=null){pending=saved.getString("pending","");query=saved.getString("query","");}
+        else query=str(getIntent().getStringExtra("spotify"));
+        LinearLayout root=box(false);root.setBackgroundColor(bg);
+        if(Build.VERSION.SDK_INT>=30)getWindow().setDecorFitsSystemWindows(false);
+        root.setOnApplyWindowInsetsListener((v,w)->{
+            if(Build.VERSION.SDK_INT>=30){
+                android.graphics.Insets i=w.getInsets(WindowInsets.Type.systemBars()|WindowInsets.Type.ime()|WindowInsets.Type.displayCutout());
+                v.setPadding(dp(12)+i.left,i.top+dp(4),dp(12)+i.right,i.bottom+dp(4));
+            }else v.setPadding(dp(12),dp(6),dp(12),dp(6));
+            return w;
+        });
+        LinearLayout header=box(true);header.addView(button("‹  Back",this::finish));
+        flex(header,text("Music",24,ink));header.addView(button("＋ Files",this::pick));root.addView(header);
+        tabs=box(true);root.addView(tabs);
+        for(int i=0;i<sections.length;i++){int k=i;flex(tabs,button(sections[i],()->show(k)));}
+        scroll=new ScrollView(this);body=box(false);body.setPadding(0,dp(8),0,dp(16));scroll.addView(body);
+        root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
+        card=box(false);card.setPadding(dp(10),dp(6),dp(10),dp(6));card.setBackground(shade(panel));
+        card.setVisibility(View.GONE);root.addView(card);
+        LinearLayout now=box(true);LinearLayout names=box(false);
+        title=text("",18,ink);credit=text("",13,muted);
+        for(TextView t:new TextView[]{title,credit}){t.setSingleLine();t.setEllipsize(android.text.TextUtils.TruncateAt.END);names.addView(t);}
+        names.setOnClickListener(v->show(3));flex(now,names);
+        source=button("Details",this::details);source.setTextColor(accent);now.addView(source);card.addView(now);
+        LinearLayout bar=box(true);seek=new SeekBar(this);seek.setMax(10000);
+        seek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff5895ff));
+        seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
+            public void onStartTrackingTouch(SeekBar s){dragging=true;}
+            public void onProgressChanged(SeekBar s,int value,boolean user){
+                if(user&&ready()&&player.getDuration()>0)time.setText(SongRules.clock(player.getDuration()*value/10000));
+            }
+            public void onStopTrackingTouch(SeekBar s){
+                if(ready()&&player.getDuration()>0)player.seekTo(player.getDuration()*s.getProgress()/10000);
+                dragging=false;
+            }
+        });
+        flex(bar,seek);time=text("",12,muted);bar.addView(time);card.addView(bar);
+        play=button("Play",()->{if(!ready())return;if(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED)player.pause();
+            else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.prepare();player.play();}});
+        play.setBackground(shade(blue));play.setTextColor(Color.WHITE);
+        row(card,button("Previous",()->{if(ready())player.seekToPrevious();}),play,button("Next",()->{if(ready())player.seekToNextMediaItem();}));
+        setContentView(root);root.requestApplyInsets();
+        show(saved==null?(query.isEmpty()?0:1):saved.getInt("page",0));
+        future=new MediaController.Builder(this,new SessionToken(this,new ComponentName(this,MusicService.class))).buildAsync();
+        future.addListener(()->{
+            if(isDestroyed()||isFinishing())return;
+            try{
+                player=future.get();
+                player.addListener(new Player.Listener(){
+                    @Override public void onEvents(Player p,Player.Events events){
+                        refresh();
+                        if(page==2&&events.contains(Player.EVENT_TIMELINE_CHANGED))show(2);
+                    }
+                    @Override public void onPlayerError(PlaybackException e){
+                        say("Unable to play this recording. Check the connection or add the file again.");
+                    }
+                });
+                refresh();if(page==2)show(2);
+            }catch(Exception e){say("Player unavailable. Reopen Music to retry.");}
+        },getMainExecutor());
+    }
+    private final Runnable ticker=new Runnable(){public void run(){refresh();main.postDelayed(this,350);}};
+    @Override protected void onStart(){super.onStart();main.post(ticker);}
+    @Override protected void onStop(){main.removeCallbacks(ticker);super.onStop();}
+    @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("pending",pending);b.putString("query",query);b.putInt("page",page);}
+    @Override protected void onDestroy(){epoch++;main.removeCallbacksAndMessages(null);io.shutdownNow();if(future!=null)MediaController.releaseFuture(future);super.onDestroy();}
+    private void refresh(){
+        MediaItem m=item();card.setVisibility(m==null?View.GONE:View.VISIBLE);
+        String id=m==null?"":m.mediaId;
+        if(!current.equals(id)){
+            current=id;
+            if(page==3||page==2)show(page);
+        }
+        if(m==null)return;
+        title.setText(m.mediaMetadata.title);String a=str(m.mediaMetadata.artist);
+        credit.setText((a.isEmpty()?"":a+"  ·  ")+origin(m));
+        long pos=player.getCurrentPosition(),duration=player.getDuration();
+        if(!dragging){
+            seek.setEnabled(duration>0&&player.isCurrentMediaItemSeekable());
+            seek.setProgress(duration>0?(int)(pos*10000/duration):0);
+            time.setText(SongRules.clock(pos)+" / "+SongRules.clock(duration));
+        }
+        play.setText(player.getPlaybackState()==Player.STATE_BUFFERING?"Loading…":player.getPlaybackState()==Player.STATE_ENDED?"Replay":player.getPlayWhenReady()?"Pause":"Play");
+        if(page==3&&verses!=null)sync(pos);
+    }
+    private void details(){
+        MediaItem m=item();if(m==null)return;
+        String s=str(m.mediaMetadata.title)+"\n"+origin(m)+"\n"+SongRules.clock(player.getDuration());
+        for(Tracks.Group g:player.getCurrentTracks().getGroups()){
+            if(g.getType()!=C.TRACK_TYPE_AUDIO)continue;
+            for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)){
+                Format f=g.getTrackFormat(i);
+                if(f.sampleMimeType!=null)s+="\n"+f.sampleMimeType;
+                if(f.bitrate>0)s+="  ·  "+f.bitrate/1000+" kbps";
+                if(f.sampleRate>0)s+="\n"+f.sampleRate+" Hz";
+                if(f.channelCount>0)s+="  ·  "+f.channelCount+" ch";
+            }
+        }
+        if(m.mediaId.startsWith("https://"))s+="\n"+Uri.parse(m.mediaId).getHost();
+        info("Playback details",s);
+    }
+    private void show(int index){
+        epoch++;page=index;body.removeAllViews();scroll.scrollTo(0,0);
+        verses=null;highlight=-1;lines=Collections.emptyList();
+        for(int i=0;i<sections.length;i++){
+            Button t=(Button)tabs.getChildAt(i);
+            t.setBackground(shade(i==page?blue:panel));t.setTextColor(i==page?Color.WHITE:ink);
+        }
+        switch(index){
+            case 0:library();break;
+            case 1:search();break;
+            case 2:queue();break;
+            case 3:lyrics();break;
+        }
+    }
+    private void pick(){
+        startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("audio/*")
+            .addCategory(Intent.CATEGORY_OPENABLE).putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true)
+            .addFlags(Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION|Intent.FLAG_GRANT_READ_URI_PERMISSION),11);
+    }
+    private void addFile(Uri uri){
+        if(uri==null||!"content".equals(uri.getScheme()))return;
+        try{getContentResolver().takePersistableUriPermission(uri,Intent.FLAG_GRANT_READ_URI_PERMISSION);}
+        catch(Exception ignored){say("Access may expire. Select this file again if needed.");}
+        io.execute(()->{
+            String name="",artist="";
+            try(MediaMetadataRetriever tags=new MediaMetadataRetriever()){
+                tags.setDataSource(this,uri);
+                name=str(tags.extractMetadata(MediaMetadataRetriever.METADATA_KEY_TITLE));
+                artist=str(tags.extractMetadata(MediaMetadataRetriever.METADATA_KEY_ARTIST));
+            }catch(Exception ignored){}
+            if(name.isEmpty())try(android.database.Cursor c=getContentResolver().query(uri,new String[]{OpenableColumns.DISPLAY_NAME},null,null,null)){
+                if(c!=null&&c.moveToFirst())name=str(c.getString(0));
+            }catch(Exception ignored){}
+            final String title=name.isEmpty()?"Audio file":name,credit=artist;
+            main.post(()->{
+                try{
+                    JSONObject data=new JSONObject().put("title",title).put("artist",credit).put("added",System.currentTimeMillis());
+                    prefs.edit().putString("file:"+uri,data.toString()).apply();
+                    if(!isDestroyed()&&page==0)show(0);
+                }catch(Exception ignored){}
+            });
+        });
+    }
+    private MediaItem song(String uri,String name,String artist,String source){
+        Bundle extras=new Bundle();extras.putString("source",source);
+        MediaMetadata data=new MediaMetadata.Builder().setTitle(name).setArtist(artist).setExtras(extras).build();
+        return new MediaItem.Builder().setUri(uri).setMediaId(uri).setMediaMetadata(data).build();
+    }
+    private List<MediaItem> collection(){
+        LinkedHashMap<String,MediaItem> tracks=new LinkedHashMap<>();
+        Map<String,?> data=prefs.getAll();
+        ArrayList<String> keys=new ArrayList<>();
+        for(String key:data.keySet())if(key.startsWith("file:content://"))keys.add(key);
+        Collections.sort(keys);
+        for(String k:keys)try{
+            JSONObject o=new JSONObject((String)data.get(k));String u=k.substring(5);
+            tracks.put(u,song(u,o.getString("title"),o.optString("artist"),"My files"));
+        }catch(Exception ignored){}
+        try{
+            JSONArray history=new JSONArray(getSharedPreferences("vd_options",0).getString("history","[]"));
+            for(int i=0;i<history.length();i++){
+                JSONObject o=history.optJSONObject(i);if(o==null)continue;
+                String u=o.optString("uri"),n=o.optString("name");
+                if(u.startsWith("content://")&&n.matches("(?i).+\\.(mp3|flac|opus|wav|ogg|m4a|aac|oga|webm|mka|aif|aiff)"))
+                    tracks.putIfAbsent(u,song(u,n,"","Video Desk downloads"));
+            }
+        }catch(Exception ignored){}
+        return new ArrayList<>(tracks.values());
+    }
+    private void start(List<MediaItem> songs,int at){
+        if(!ready()){say("Player connecting. Try again shortly.");return;}
+        player.setMediaItems(songs,at,0);player.prepare();player.play();
+    }
+    private void enqueue(MediaItem m){
+        if(!ready())return;
+        player.addMediaItem(m);say("Added to queue");
+    }
+    private void tile(String name,String by,Runnable click,String action,Runnable extra){
+        LinearLayout r=box(true);r.setBackground(shade(panel));r.setPadding(dp(5),dp(6),dp(5),dp(6));
+        LinearLayout desc=box(false);TextView n=text(name,16,ink);n.setMaxLines(3);n.setTypeface(Typeface.DEFAULT_BOLD);
+        desc.addView(n);desc.addView(text(by,13,muted));flex(r,desc);
+        desc.setOnClickListener(v->click.run());if(extra!=null)r.addView(button(action,extra));
+        LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(7);body.addView(r,lp);
+    }
+    private void library(){
+        List<MediaItem> songs=collection();
+        body.addView(text("On this device",21,ink));
+        if(songs.isEmpty()){
+            note("Add audio files or play a recent Video Desk download. Your files stay in their original folders.");
+            row(body,button("Add music",this::pick),button("Search online",()->show(1)));return;
+        }
+        row(body,button("Play all  ·  "+songs.size(),()->start(songs,0)),button("Shuffle",()->{
+            ArrayList<MediaItem> copy=new ArrayList<>(songs);Collections.shuffle(copy);start(copy,0);
+        }));
+        for(MediaItem m:songs)trackTile(m);
+    }
+    private void trackTile(MediaItem m){
+        String a=str(m.mediaMetadata.artist);
+        tile(str(m.mediaMetadata.title),(a.isEmpty()?"":a+"  ·  ")+origin(m),()->start(Collections.singletonList(m),0),"•••",()->{
+            boolean own=origin(m).equals("My files");
+            new AlertDialog.Builder(this).setTitle(m.mediaMetadata.title)
+                .setItems(own?new String[]{"Play","Add to queue","Remove from My files"}:new String[]{"Play","Add to queue"},(d,i)->{
+                    if(i==0)start(Collections.singletonList(m),0);
+                    else if(i==1)enqueue(m);
+                    else{prefs.edit().remove("file:"+m.mediaId).apply();show(page);}
+                }).show();
+        });
+    }
+    private void queue(){
+        if(!ready()||player.getMediaItemCount()==0){note("Your queue is empty. Choose music in Library or Search.");return;}
+        row(body,button(player.getRepeatMode()==Player.REPEAT_MODE_OFF?"Repeat off":"Repeat all",()->{
+            player.setRepeatMode(player.getRepeatMode()==Player.REPEAT_MODE_OFF?Player.REPEAT_MODE_ALL:Player.REPEAT_MODE_OFF);show(2);
+        }),button("Stop & clear",()->{player.stop();player.clearMediaItems();show(2);}));
+        for(int i=0;i<player.getMediaItemCount();i++){
+            MediaItem m=player.getMediaItemAt(i);int k=i;
+            tile((player.getCurrentMediaItemIndex()==i?"▶  ":"")+m.mediaMetadata.title,origin(m),
+                ()->{player.seekTo(k,0);player.prepare();player.play();},"Remove",()->player.removeMediaItem(k));
+        }
+    }
+    private EditText input(String hint,String value){
+        EditText e=new EditText(this);e.setSingleLine();e.setHint(hint);e.setHintTextColor(muted);
+        e.setTextColor(ink);e.setTextSize(16);e.setText(value);e.setBackground(shade(panel));
+        e.setPadding(dp(12),dp(12),dp(12),dp(12));
+        e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(300)});return e;
+    }
+    private void search(){
+        EditText field=input("Song, artist or Spotify track link",query);body.addView(field);
+        LinearLayout filters=box(true);body.addView(filters);
+        for(String p:providers){
+            CheckBox c=new CheckBox(this);c.setText(p);c.setTextSize(13);c.setTextColor(ink);c.setChecked(prefs.getBoolean(p,!p.endsWith("JP")));
+            c.setButtonTintList(android.content.res.ColorStateList.valueOf(ink));
+            c.setOnCheckedChangeListener((v,on)->prefs.edit().putBoolean(p,on).apply());flex(filters,c);
+        }
+        Button go=button("Search",()->{
+            query=field.getText().toString().trim();
+            if(query.length()<2){field.setError("Enter a song or artist");return;}
+            getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(),0);
+            while(body.getChildCount()>3)body.removeViewAt(3);
+            int token=++epoch;
+            String link=MainActivity.spotifyTrackUrl(query);
+            if(!link.isEmpty()){
+                TextView msg=text("Reading Spotify track…",15,muted);body.addView(msg);
+                io.execute(()->{
+                    try{
+                        RecordingMatcher.Track ref=MainActivity.parseSpotifyEmbed(MusicSearch.get("https://open.spotify.com/embed/track/"+Uri.parse(link).getLastPathSegment()));
+                        main.post(()->{if(token==epoch){
+                            msg.setText("Spotify  ·  "+ref.title+"  ·  "+ref.artist+"  ·  "+SongRules.clock(ref.durationMs>0?ref.durationMs:-1));
+                            row(body,button("Match audio",()->match(ref.title,ref.artist,ref.durationMs,ref.isrc)));
+                            results(ref.title+" "+ref.artist,token,ref);
+                        }});
+                    }catch(Exception ex){main.post(()->{if(token==epoch){
+                        msg.setText("Spotify metadata unavailable. Try manual matching.");
+                        row(body,button("Open matching tools",()->{setResult(RESULT_OK,new Intent().putExtra("spotify",link));finish();}));
+                    }});}
+                });
+            }else if(query.contains("://"))note("Use a Spotify track URL or search by title.");
+            else results(query,token,null);
+        });
+        row(body,go);field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
+        field.setOnEditorActionListener((v,id,event)->{go.performClick();return true;});
+        note("Search your files and selected services. Apple lists recordings. Commons streams audio. Spotify links look up track details first.");
+        if(!query.isEmpty()&&page==1)field.setSelection(query.length());
+    }
+    private void match(String name,String artist,long duration,String code){
+        if(getCallingActivity()==null){say("Open Music from Video Desk to use the downloader.");return;}
+        setResult(RESULT_OK,new Intent().putExtra("title",name).putExtra("artist",artist).putExtra("duration",duration).putExtra("isrc",code));finish();
+    }
+    private void results(String term,int token,RecordingMatcher.Track ref){
+        String q=term.toLowerCase(Locale.ROOT);
+        int local=0;
+        for(MediaItem m:collection()){
+            String meta=(m.mediaMetadata.title+" "+m.mediaMetadata.artist).toLowerCase(Locale.ROOT);
+            if(Arrays.stream(q.split("\\s+")).allMatch(meta::contains)){trackTile(m);local++;}
+        }
+        int requests=0;
+        for(String p:providers)if(prefs.getBoolean(p,!p.endsWith("JP"))){
+            requests++;TextView label=text(p+"  ·  Searching…",16,accent);body.addView(label);
+            io.execute(()->{
+                try{
+                    List<MusicSearch.Hit> hits=MusicSearch.search(p,term);
+                    main.post(()->{
+                        if(epoch!=token)return;
+                        label.setText(p+(hits.isEmpty()?"  ·  No results":"  ·  "+hits.size()+" found"));
+                        if(hits.isEmpty())return;
+                        body.addView(text(p.equals("Commons")?"Wikimedia Commons  ·  Audio":p+"  ·  Catalogue",17,ink));
+                        for(MusicSearch.Hit h:hits){
+                            if(!h.stream.isEmpty()){
+                                MediaItem m=song(h.stream,h.title,"","Wikimedia Commons");
+                                tile(h.title,"Commons  ·  Tap to play",()->start(Collections.singletonList(m),0),"•••",()->
+                                    new AlertDialog.Builder(this).setItems(new String[]{"Add to queue","View source & licence"},(d,i)->{if(i==0)enqueue(m);else open(h.link);}).show());
+                            }else{
+                                boolean close=ref!=null&&SongRules.matches(ref.title,ref.artist,ref.durationMs,h.title,h.artist,h.duration);
+                                tile(h.title,h.artist+"  ·  "+SongRules.clock(h.duration>0?h.duration:-1)+(ref==null?"":close?"  ·  Close metadata":"  ·  Review version"),
+                                    ()->open(h.link),"Match",()->match(h.title,h.artist,h.duration,""));
+                            }
+                        }
+                    });
+                }catch(Exception e){main.post(()->{if(epoch==token)label.setText(p+"  ·  Unavailable. Retry later.");});}
+            });
+        }
+        if(requests==0&&local==0)note("No matches on this device. Select an online service to search farther.");
+    }
+    private void open(String link){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)));}catch(Exception e){say("Cannot open this link.");}}
+    private File lyricFile(String id){return new File(getFilesDir(),UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8))+".lrc");}
+    private void lyrics(){
+        MediaItem m=item();
+        if(m==null){note("Play a recording to view its lyrics.");return;}
+        String id=m.mediaId;
+        row(body,button("Find lyrics",()->lookup(m)),button("Import LRC",()->{
+            pending=id;startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*"),12);
+        }));
+        String raw="";
+        File file=lyricFile(id);
+        if(file.exists())try{raw=MusicSearch.read(new FileInputStream(file),524288);}catch(Exception ignored){}
+        lines=SongRules.parse(raw);
+        if(lines.isEmpty()){note("Import a timed .lrc or plain text file. Find lyrics lets you check the song and artist before sending them to LRCLIB.");return;}
+        String original=raw;
+        shift=prefs.getInt("shift:"+id,0);
+        offset=text("",13,accent);offset.setGravity(Gravity.CENTER);
+        if(lines.get(0).ms>=0){
+            adjust(0);row(body,button("− 0.2 s",()->adjust(-200)),offset,button("+ 0.2 s",()->adjust(200)));
+        }
+        Button tools=button(prefs.getString("lyrics:"+id,"File")+"  ·  Options",()->
+            new AlertDialog.Builder(this).setItems(new String[]{"Reset timing","Export original lyrics","Remove saved lyrics"},(d,i)->{
+                if(i==0)adjust(-shift);
+                else if(i==1){exportText=original;startActivityForResult(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("text/plain").putExtra(Intent.EXTRA_TITLE,lines.get(0).ms<0?"lyrics.txt":"lyrics.lrc"),13);}
+                else if(file.delete()){prefs.edit().remove("lyrics:"+id).remove("shift:"+id).apply();show(3);}
+            }).show());
+        row(body,tools);
+        verses=box(false);body.addView(verses);
+        for(SongRules.Line l:lines){
+            TextView t=text(l.text,19,l.ms<0?ink:muted);t.setPadding(dp(8),dp(10),dp(8),dp(10));
+            if(l.ms>=0)t.setOnClickListener(v->{if(ready()&&id.equals(current))player.seekTo(Math.max(0,l.ms-shift));});
+            verses.addView(t);
+        }
+        verses.setPadding(0,0,0,dp(120));
+    }
+    private void adjust(int delta){
+        shift=Math.max(-30000,Math.min(30000,shift+delta));
+        offset.setText(String.format(Locale.ROOT,"%+.1f s",shift/1000f));
+        if(delta!=0)prefs.edit().putInt("shift:"+current,shift).apply();
+    }
+    private void sync(long pos){
+        if(verses.getHeight()==0)return;
+        int next=SongRules.current(lines,pos+shift);
+        if(next==highlight)return;
+        if(highlight>=0)((TextView)verses.getChildAt(highlight)).setTextColor(muted);
+        highlight=next;
+        if(next>=0){
+            TextView t=(TextView)verses.getChildAt(next);t.setTextColor(accent);
+            scroll.smoothScrollTo(0,Math.max(0,verses.getTop()+t.getTop()-scroll.getHeight()/3));
+        }
+    }
+    private void lookup(MediaItem m){
+        LinearLayout form=box(false);form.setPadding(dp(15),dp(8),dp(15),dp(8));
+        EditText name=input("Title",str(m.mediaMetadata.title).replaceFirst("(?i)\\.(m4a|mp3|ogg|opus|wav|flac|aac)$",""));
+        EditText artist=input("Artist",str(m.mediaMetadata.artist));
+        form.addView(name);form.addView(artist);
+        int token=epoch;
+        new AlertDialog.Builder(this).setTitle("Search LRCLIB").setView(form)
+            .setMessage("Send this title and artist to LRCLIB. Only matching titles and artists within two seconds qualify.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Search",(d,i)->{
+                if(!ready()||token!=epoch)return;
+                String a=artist.getText().toString().trim(),t=name.getText().toString().trim();
+                long ms=player.getDuration();
+                if(a.isEmpty()||t.isEmpty()||ms<=0){say("Enter title and artist and wait for playback duration.");return;}
+                say("Looking for matching lyrics…");
+                io.execute(()->{
+                    try{
+                        String result=MusicSearch.lyrics(t,a,ms);
+                        main.post(()->{if(token==epoch){
+                            if(result.isEmpty())say("No close match. Try importing an LRC file.");
+                            else saveLyrics(m.mediaId,result,"LRCLIB");
+                        }});
+                    }catch(Exception ex){main.post(()->{if(token==epoch)say("Lyrics service unavailable. Try again later.");});}
+                });
+            }).show();
+    }
+    private void saveLyrics(String id,String raw,String label){
+        if(isDestroyed()||id.isEmpty()||!id.equals(current))return;
+        if(raw.indexOf('\0')>=0||SongRules.parse(raw).isEmpty()){say("No readable lyrics found.");return;}
+        Runnable save=()->{
+            android.util.AtomicFile out=new android.util.AtomicFile(lyricFile(id));FileOutputStream stream=null;
+            try{
+                stream=out.startWrite();stream.write(raw.getBytes("UTF-8"));out.finishWrite(stream);
+                prefs.edit().putString("lyrics:"+id,label).remove("shift:"+id).apply();
+                if(id.equals(current))show(3);
+            }catch(Exception e){out.failWrite(stream);say("Could not save lyrics.");}
+        };
+        if(lyricFile(id).exists())new AlertDialog.Builder(this).setTitle("Replace saved lyrics and timing?")
+            .setPositiveButton("Replace",(d,i)->save.run()).setNegativeButton("Cancel",null).show();
+        else save.run();
+    }
+    @Override protected void onActivityResult(int r,int c,Intent data){
+        super.onActivityResult(r,c,data);if(c!=RESULT_OK||data==null)return;
+        Uri uri=data.getData();
+        if(r==11){
+            show(0);ClipData clip=data.getClipData();
+            if(clip==null)addFile(uri);
+            else for(int i=0;i<clip.getItemCount();i++)addFile(clip.getItemAt(i).getUri());
+        }else if(uri!=null&&"content".equals(uri.getScheme())){
+            String id=pending,copy=exportText;
+            io.execute(()->{
+                try{
+                    if(r==12){
+                        String raw=MusicSearch.read(getContentResolver().openInputStream(uri),524288);
+                        main.post(()->saveLyrics(id,raw,"Imported"));
+                    }else if(r==13&&!copy.isEmpty()){
+                        try(OutputStream out=getContentResolver().openOutputStream(uri,"wt")){out.write(copy.getBytes("UTF-8"));}
+                        main.post(()->say("Lyrics exported"));
+                    }
+                }catch(Exception e){main.post(()->say("Unable to read or write lyrics. Use UTF-8 text under 512 KB."));}
+            });
+        }
+    }
+}
