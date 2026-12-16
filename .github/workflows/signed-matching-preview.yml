@@ -1,4 +1,4 @@
-name: Build signed Video Desk 1.7.1 test artifact
+name: Build signed Video Desk 1.7.2 test artifact
 on:
   push:
     branches: [vd-1.7-signed-preview]
@@ -41,14 +41,36 @@ jobs:
           (cd "$TMP" && awk '$2 == "yt-dlp" || $2 == "*yt-dlp" { print; n++ } END { if(n != 1) exit 1 }' SHA2-256SUMS > engine.sum && sha256sum --check engine.sum)
           mkdir -p app/src/main/assets
           cp "$TMP/yt-dlp" app/src/main/assets/vd-yt-dlp
+      - name: Exercise audio search and source selection
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          from pathlib import Path
+          import subprocess,json,re
+          src=Path("app/src/main/java/com/videodesk/android/MainActivity.java").read_text()
+          assert src.count("searchAudioSources(")==4
+          assert 'new String[]{"IN","US","JP"}' in src
+          flow=src.split("private void searchAudioSources(")[1].split("private void music()")[0]
+          assert flow.count("submit(")==1 and flow.index('setPositiveButton("I have permission"')<flow.index("submit(")
+          assert 'new Job(row[2],preset,-1,-1,false' in flow and 'selection>=6' in flow
+          assert 'https://www.youtube.com/watch?v=' in flow and 'ytsearch8:' in flow
+          print("PASS: three search entry points, audio policy, confirmation and JP checks")
+          res=subprocess.run(["python3","app/src/main/assets/vd-yt-dlp","--flat-playlist","--skip-download","--dump-single-json","--socket-timeout","12","--retries","1","ytsearch8:ハロー Sou"],capture_output=True,text=True,timeout=90)
+          if res.returncode: print(res.stderr[:350])
+          res.check_returncode()
+          rows=json.loads(res.stdout)["entries"]
+          valid=[r for r in rows if r and re.fullmatch("[A-Za-z0-9_-]{11}",r.get("id","")) and r.get("title") and not r.get("is_live")]
+          print("Selectable search results",len(valid))
+          assert any("Sou".lower() in (str(r.get("channel"))+" "+r["title"]).lower() and "ハロー" in r["title"] for r in valid)
+          PY
       - name: Build signed APK
         env:
           KEY_B64: ${{ secrets.VD_KEYSTORE_BASE64 }}
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '14'
-          VD_VERSION_NAME: '1.7.1'
+          VD_VERSION_CODE: '15'
+          VD_VERSION_NAME: '1.7.2'
         run: |
           set -euo pipefail
           test -n "$KEY_B64"
@@ -71,11 +93,11 @@ jobs:
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='14' versionName='1.7.1'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='15' versionName='1.7.2'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: VideoDesk-1.7.1-signed-preview
+          name: VideoDesk-1.7.2-signed-preview
           path: |
             VideoDesk.apk
             VideoDesk.apk.sha256
