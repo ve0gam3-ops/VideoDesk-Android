@@ -59,17 +59,18 @@ jobs:
           printf '%s' "$KEY_B64" | base64 --decode > "$VD_KEYSTORE"
           gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk VideoDesk.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose VideoDesk.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs VideoDesk.apk
       - name: Verify signed artifact contents
         run: |
           python3 - <<'PY'
           import zipfile
           with zipfile.ZipFile('VideoDesk.apk') as apk:
+              assert apk.testzip() is None, "Corrupt APK entry"
               files=set(apk.namelist())
               required={'lib/arm64-v8a/libchromaprint.so','lib/arm64-v8a/libvd_chromaprint.so','assets/chromaprint-LICENSE.md','assets/chromaprint-LGPL-2.1.txt','assets/chromaprint-KissFFT.txt','assets/vd-yt-dlp'}
               assert required <= files, required-files
           PY
-          sha256sum VideoDesk.apk > VideoDesk.apk.sha256
+          sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
           name: VideoDesk-1.7-signed-test-only
