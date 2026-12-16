@@ -20,20 +20,26 @@ public final class AudioRank {
             if((contains(n,v)||(!v.matches("[a-z ]+")&&n.contains(v)))&&!t.contains(v)&&!a.contains(v)){version=true;break;}
         }
         boolean direct=!a.isEmpty()&&(c.equals(a)||c.equals(a+" topic")||c.equals(a+" official")||c.equals(a+" official channel"));
-        boolean credited=direct||contains(n,a)||contains(c,a);
-        long delta=ms>0&&seconds>0?Math.abs(ms-1000L*seconds):-1;
-        boolean video=contains(n,"mv")||contains(n,"music video");
-        int score=direct?70:credited?48:a.isEmpty()?30:10;
-        if(n.equals(t)||n.equals(a+" "+t)||n.equals(t+" "+a))score+=12;
-        if(delta>=0){
-            if(delta<=3000)score+=32;
-            else if(delta<=8000)score+=8;
-            else if(delta>Math.max(20000,ms/8))version=true;
-            else score-=10;
-        }
-        if(video)score-=4;
         if(version)return -50;
-        if(!a.isEmpty()&&!credited)return -10;
-        return score;
+        if(!within(ms,seconds*1000L))return -30;
+        if(!direct||contains(n,"mv")||contains(n,"music video")||contains(n,"pv")||n.contains("ミュージックビデオ"))return -20;
+        boolean studio=n.equals(t)||n.equals(a+" "+t)||n.equals(t+" "+a);
+        if(!studio){
+            String plain=n.replaceAll(" (official audio|official lyric video|audio|lyrics)$","").trim();
+            if(!plain.equals(t)&&!plain.equals(a+" "+t)&&!plain.equals(t+" "+a))return -10;
+        }
+        return 80+(c.equals(a+" topic")?20:0)+(studio?8:0)-(int)(Math.abs(ms-seconds*1000L)/250);
     }
+    public static boolean within(long expected,long actual){
+        return expected>0&&actual>0&&Math.abs(expected-actual)<=2000;
+    }
+    public static String code(String id){
+        String x=id==null?"":id.replace("-","").trim().toUpperCase(Locale.ROOT);
+        return x.matches("[A-Z]{2}[A-Z0-9]{3}[0-9]{7}")?x:"";
+    }
+    public static int identity(String a,String b){
+        String x=code(a),y=code(b);
+        return x.isEmpty()||y.isEmpty()?0:x.equals(y)?1:-1;
+    }
+    public static boolean same(String a,String b){return !clean(a).isEmpty()&&clean(a).equals(clean(b));}
 }
