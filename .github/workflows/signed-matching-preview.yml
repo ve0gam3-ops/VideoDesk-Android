@@ -1,0 +1,80 @@
+name: Build signed Video Desk 1.7 test artifact
+on:
+  push:
+    branches: [vd-1.7-signed-preview]
+    paths: ['.github/workflows/signed-matching-preview.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Run matching policy regression
+        run: |
+          set -euo pipefail
+          mkdir -p /tmp/vd-classes
+          P=app/src/main/java/com/videodesk/android
+          javac -encoding UTF-8 --release 8 -d /tmp/vd-classes "$P/RecordingMatcher.java" "$P/AudioIdentity.java" "$P/MusicSourcePolicy.java" validation/MatchingSmoke.java
+          java -cp /tmp/vd-classes com.videodesk.android.MatchingSmoke
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Install platform
+        run: |
+          SDKMANAGER="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          "$SDKMANAGER" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+      - name: Stage pinned yt-dlp engine
+        run: |
+          set -euo pipefail
+          ENGINE_VERSION=2026.12.06
+          BASE="https://github.com/yt-dlp/yt-dlp/releases/download/$ENGINE_VERSION"
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 "$BASE/yt-dlp" -o "$TMP/yt-dlp"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 "$BASE/SHA2-256SUMS" -o "$TMP/SHA2-256SUMS"
+          (cd "$TMP" && awk '$2 == "yt-dlp" || $2 == "*yt-dlp" { print; n++ } END { if(n != 1) exit 1 }' SHA2-256SUMS > engine.sum && sha256sum --check engine.sum)
+          mkdir -p app/src/main/assets
+          cp "$TMP/yt-dlp" app/src/main/assets/vd-yt-dlp
+      - name: Build signed APK
+        env:
+          KEY_B64: ${{ secrets.VD_KEYSTORE_BASE64 }}
+          VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
+          VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
+          VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
+          VD_VERSION_CODE: '13'
+          VD_VERSION_NAME: '1.7.0'
+        run: |
+          set -euo pipefail
+          test -n "$KEY_B64"
+          [[ "$VD_VERSION_CODE" =~ ^[1-9][0-9]*$ ]]
+          [[ "$VD_VERSION_NAME" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          export VD_KEYSTORE="$RUNNER_TEMP/videodesk.jks"
+          trap 'rm -f "$VD_KEYSTORE"' EXIT
+          printf '%s' "$KEY_B64" | base64 --decode > "$VD_KEYSTORE"
+          gradle assembleRelease --no-daemon --stacktrace
+          cp app/build/outputs/apk/release/app-release.apk VideoDesk.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose VideoDesk.apk
+      - name: Verify signed artifact contents
+        run: |
+          python3 - <<'PY'
+          import zipfile
+          with zipfile.ZipFile('VideoDesk.apk') as apk:
+              files=set(apk.namelist())
+              required={'lib/arm64-v8a/libchromaprint.so','lib/arm64-v8a/libvd_chromaprint.so','assets/chromaprint-LICENSE.md','assets/chromaprint-LGPL-2.1.txt','assets/chromaprint-KissFFT.txt','assets/vd-yt-dlp'}
+              assert required <= files, required-files
+          PY
+          sha256sum VideoDesk.apk > VideoDesk.apk.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VideoDesk-1.7-signed-test-only
+          path: |
+            VideoDesk.apk
+            VideoDesk.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
