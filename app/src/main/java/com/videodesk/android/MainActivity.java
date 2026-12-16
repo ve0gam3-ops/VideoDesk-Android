@@ -259,14 +259,54 @@ public class MainActivity extends Activity {
                 }
             }catch(Exception e){failures++;if(message(e).contains("429"))break;}}
             hits.sort((x,y)->Boolean.compare(!x[3].equals("Strong metadata match"),!y[3].equals("Strong metadata match")));
-            final int errors=failures;ui(()->{busy(false);if(cancelled||closed)return;say(hits.isEmpty()?"No catalogue matches confirmed":"Catalogue search complete",R.drawable.chibi_think);RoyalSheet results=new RoyalSheet("Music catalogue","Listings only. No audio quality or download permission verified."+(errors>0?" Some lookups failed.":""));results.body.addView(button("Find audio on YouTube",()->{results.dialog.dismiss();searchAudioSources(ref.title,ref.artist);}));if(hits.isEmpty())results.body.addView(text("No matching store listing found. Try the original title or another audio source.",13,MUTED));for(String[] h:hits){LinearLayout p=panel();p.addView(text(h[0],14,IVORY));p.addView(text(h[1],12,MUTED));p.addView(text(h[2]+" • "+h[3],12,GOLD));p.addView(button("Open official listing",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(h[4])));}catch(Exception ignored){}}));appendCard(results.body,p);}results.actions("Close",results.dialog::dismiss,"Done",results.dialog::dismiss);results.show();});
+            final int errors=failures;ui(()->{busy(false);if(cancelled||closed)return;say(hits.isEmpty()?"No catalogue matches confirmed":"Catalogue search complete",R.drawable.chibi_think);RoyalSheet results=new RoyalSheet("Music catalogue","Listings only. No audio quality or download permission verified."+(errors>0?" Some lookups failed.":""));results.body.addView(button("Find audio on YouTube",()->{results.dialog.dismiss();searchAudioSources(ref.title,ref.artist,ref.durationMs);}));if(hits.isEmpty())results.body.addView(text("No matching store listing found. Try the original title or another audio source.",13,MUTED));for(String[] h:hits){LinearLayout p=panel();p.addView(text(h[0],14,IVORY));p.addView(text(h[1],12,MUTED));p.addView(text(h[2]+" • "+h[3],12,GOLD));p.addView(button("Open official listing",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(h[4])));}catch(Exception ignored){}}));appendCard(results.body,p);}results.actions("Close",results.dialog::dismiss,"Done",results.dialog::dismiss);results.show();});
         });
     }
     private void openAudioSource(String link){
         try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)));}
         catch(Exception e){say("No app available to open this link.",R.drawable.chibi_sad);}
     }
-    private void searchAudioSources(String title,String artist){
+    private void loadAudioArt(ImageView image,String id){
+        thumbnailExecutor.execute(()->{
+            if(closed||!image.isAttachedToWindow())return;
+            try{
+                byte[] b=spotifyMetadataBytes("https://i.ytimg.com/vi/"+id+"/default.jpg","i.ytimg.com",128*1024);
+                Bitmap art=BitmapFactory.decodeByteArray(b,0,b.length);
+                if(art!=null)ui(()->{if(!closed&&image.isAttachedToWindow())image.setImageBitmap(art);});
+            }catch(Exception ignored){}
+        });
+    }
+    private void audioQuality(String link,TextView label){
+        if(busy||transferBlocked())return;
+        busy(true);cancelled=false;label.setText("Checking formats…");
+        executor.execute(()->{
+            String info="Quality unavailable";
+            try{
+                initEngine();
+                if(cancelled||closed)return;
+                YoutubeDLRequest req=new YoutubeDLRequest(link);
+                req.addOption("--no-playlist");req.addOption("--skip-download");req.addOption("--dump-single-json");
+                req.addOption("--socket-timeout","12");req.addOption("--retries","1");
+                processId=UUID.randomUUID().toString();
+                String raw=YoutubeDL.getInstance().execute(req,processId,(p,e,l)->Unit.INSTANCE).getOut();
+                JSONArray list=new JSONObject(raw.trim()).getJSONArray("formats");
+                int m4a=-1,opus=-1;
+                for(int i=0;i<list.length();i++){
+                    JSONObject f=list.optJSONObject(i);
+                    if(f==null||f.optBoolean("has_drm")||!"none".equals(f.optString("vcodec"))||!hasCodec(f,"acodec")||streamId(f).isEmpty())continue;
+                    int kb=(int)Math.max(0,Math.round(f.optDouble("abr",f.optDouble("tbr",0))));
+                    if("m4a".equals(f.optString("ext")))m4a=Math.max(m4a,kb);
+                    if("opus".equals(f.optString("acodec")))opus=Math.max(opus,kb);
+                }
+                ArrayList<String> values=new ArrayList<>();
+                if(m4a>=0)values.add("M4A"+(m4a>0?" ~"+m4a+" kbps":""));
+                if(opus>=0)values.add("Opus"+(opus>0?" ~"+opus+" kbps":""));
+                if(!values.isEmpty())info=android.text.TextUtils.join("  •  ",values);
+            }catch(Exception ignored){}
+            finally{processId=null;final String result=info;ui(()->{busy(false);if(!closed)label.setText(cancelled?"Cancelled":result);});}
+        });
+    }
+    private void searchAudioSources(String title,String artist,long referenceMs){
         if(busy||transferBlocked())return;
         String term=(title.trim()+" "+artist.trim()).trim();
         if(title.trim().isEmpty()){say("Enter a song title first.",R.drawable.chibi_think);return;}
@@ -290,20 +330,38 @@ public class MainActivity extends Activity {
                     if(!id.matches("[A-Za-z0-9_-]{11}")||name.isEmpty()||!seen.add(id))continue;
                     int seconds=entry.optInt("duration",0);
                     String channel=firstMusic(musicString(entry,"channel"),musicString(entry,"uploader"),"Unknown channel");
-                    rows.add(new String[]{name,channel+(seconds>0?String.format(Locale.ROOT," • %d:%02d",seconds/60,seconds%60):""),"https://www.youtube.com/watch?v="+id});
+                    rows.add(new String[]{name,channel+(seconds>0?String.format(Locale.ROOT," • %d:%02d",seconds/60,seconds%60):""),"https://www.youtube.com/watch?v="+id,id,Integer.toString(AudioRank.score(title,artist,referenceMs,name,channel,seconds))});
                 }
+                rows.sort((x,y)->Integer.compare(Integer.parseInt(y[4]),Integer.parseInt(x[4])));
             }catch(Exception e){failed=true;}
             finally{processId=null;ui(()->busy(false));}
             final boolean unavailable=failed;
             ui(()->{
                 if(closed||cancelled)return;
                 say(unavailable?"YouTube search unavailable":rows.isEmpty()?"No YouTube results":"Choose a recording",R.drawable.chibi_think);
-                RoyalSheet sheet=new RoyalSheet("Choose audio",term+"\nYouTube results may differ from Spotify. Check the recording and your permission before saving.");
+                RoyalSheet sheet=new RoyalSheet("Choose audio",term+(referenceMs>0?String.format(Locale.ROOT,"  •  %d:%02d",referenceMs/60000,(referenceMs/1000)%60):"")+"\nYouTube results may differ from Spotify.");
                 if(rows.isEmpty())sheet.body.addView(text((unavailable?"Search could not connect.":"No recordings found.")+" Open YouTube, then share an authorized video to Video Desk and choose an audio format.",14,IVORY));
+                LinearLayout others=new LinearLayout(this);others.setOrientation(LinearLayout.VERTICAL);
+                ArrayList<Runnable> artwork=new ArrayList<>(),extraArtwork=new ArrayList<>();
                 for(String[] row:rows){
-                    LinearLayout card=panel();card.addView(text(row[0],15,IVORY));card.addView(text(row[1],13,GOLD));
-                    card.addView(button("Listen on YouTube",()->openAudioSource(row[2])));
-                    card.addView(button("Download audio",()->{
+                    int score=Integer.parseInt(row[4]);
+                    LinearLayout card=panel(),headingRow=row();
+                    if(row==rows.get(0)&&score>=45)card.addView(text("Best match  •  Based on metadata",12,GOLD));
+                    ImageView image=new ImageView(this);image.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                    LinearLayout.LayoutParams pic=new LinearLayout.LayoutParams(dp(72),dp(54));pic.rightMargin=dp(10);
+                    headingRow.addView(image,pic);
+                    (score<0?extraArtwork:artwork).add(()->loadAudioArt(image,row[3]));
+                    LinearLayout copy=new LinearLayout(this);copy.setOrientation(LinearLayout.VERTICAL);
+                    TextView name=text(row[0],14,IVORY);name.setMaxLines(2);name.setEllipsize(android.text.TextUtils.TruncateAt.END);
+                    name.setOnClickListener(v->name.setMaxLines(name.getMaxLines()==2?100:2));
+                    copy.addView(name);copy.addView(text(row[1],12,MUTED));headingRow.addView(copy,new LinearLayout.LayoutParams(0,-2,1));
+                    card.addView(headingRow);
+                    TextView quality=text("",12,GOLD);quality.setVisibility(View.GONE);card.addView(quality);
+                    LinearLayout actions=row();
+                    Button listen=button("Listen",()->openAudioSource(row[2]));
+                    Button qualityBtn=button("Quality",()->{quality.setVisibility(View.VISIBLE);audioQuality(row[2],quality);});
+                    Button save=button("Save audio",()->{
+                        if(busy){android.widget.Toast.makeText(this,"Wait for the quality check to finish.",android.widget.Toast.LENGTH_SHORT).show();return;}
                         int selection=format.getSelectedItemPosition();
                         final int preset=selection>=6&&selection<formats.length?selection:6;
                         royalBuilder().setTitle("Save audio from YouTube?").setMessage(row[0]+"\n"+row[1]+"\n"+formats[preset]+"\n\nFull recording from YouTube. Confirm that you have permission to download this version.")
@@ -312,10 +370,29 @@ public class MainActivity extends Activity {
                                 sheet.dialog.dismiss();knownTitles.put(row[2],row[0]);
                                 submit(new Job(row[2],preset,-1,-1,false,options().getBoolean("retry",true)),false);
                             }).show();
-                    }));appendCard(sheet.body,card);
+                    });
+                    save.setBackground(actionBg(true));
+                    for(Button control:new Button[]{listen,qualityBtn,save}){
+                        control.setTextSize(13);control.setPadding(dp(3),0,dp(3),0);
+                        LinearLayout.LayoutParams size=new LinearLayout.LayoutParams(0,-2,control==save?1.3f:1f);
+                        size.setMargins(dp(2),dp(7),dp(2),0);actions.addView(control,size);
+                    }
+                    card.addView(actions);appendCard(score<0?others:sheet.body,card);
+                }
+                if(others.getChildCount()>0){
+                    if(artwork.isEmpty())sheet.body.addView(text("No close match. Review other versions or edit the search.",14,MUTED));
+                    String more="Other versions ("+others.getChildCount()+")";
+                    Button toggle=button(more,()->{});
+                    others.setVisibility(View.GONE);
+                    toggle.setOnClickListener(v->{
+                        boolean expand=others.getVisibility()!=View.VISIBLE;
+                        others.setVisibility(expand?View.VISIBLE:View.GONE);toggle.setText(expand?"Hide other versions":more);
+                        if(expand){for(Runnable task:extraArtwork)task.run();extraArtwork.clear();}
+                    });
+                    appendCard(sheet.body,toggle);sheet.body.addView(others);
                 }
                 sheet.actions("Close",sheet.dialog::dismiss,"Open YouTube",()->openAudioSource("https://www.youtube.com/results?search_query="+Uri.encode(term)));
-                sheet.show();
+                sheet.show();for(Runnable task:artwork)task.run();
             });
         });
     }
@@ -331,7 +408,8 @@ public class MainActivity extends Activity {
         searchCard.addView(button("Find audio on YouTube",()->{
             String t=title.getText().toString().trim(),a=artist.getText().toString().trim();
             if(t.isEmpty()){note.setText("Wait for the track title or enter it above.");return;}
-            sheet.dialog.dismiss();searchAudioSources(t,a);
+            RecordingMatcher.Track trackRef=reference.get();
+            sheet.dialog.dismiss();searchAudioSources(t,a,trackRef!=null&&t.equals(trackRef.title)&&a.equals(trackRef.artist)?trackRef.durationMs:0);
         }));
         Button search=button("Find licensed FLAC / WAV",()->{String t=title.getText().toString().trim(),a=artist.getText().toString().trim();if(t.length()<2)return;RecordingMatcher.Track r=reference.get();if(r==null||!t.equals(r.title)||!a.equals(r.artist))r=new RecordingMatcher.Track(t,a,0,"","","");sheet.dialog.dismiss();findAuthorizedAudio(r);});search.setEnabled(false);searchCard.addView(search);
         Button catalogue=button("Find official store listings",()->{String t=title.getText().toString().trim(),a=artist.getText().toString().trim();if(t.isEmpty()||a.isEmpty()){note.setText("Enter both title and artist for catalogue matching.");return;}RecordingMatcher.Track r=reference.get();if(r==null||!t.equals(r.title)||!a.equals(r.artist))r=new RecordingMatcher.Track(t,a,0,"","","");sheet.dialog.dismiss();findMusicStoreListings(r);});searchCard.addView(catalogue);appendCard(sheet.body,searchCard);
@@ -682,7 +760,7 @@ public class MainActivity extends Activity {
     private void transferAdd(boolean scheduled){if(busy||VDTransfers.legacyBusy){say("Finish the current regular operation first.",R.drawable.chibi_think);return;}String link=url.getText().toString().trim();if(!authorized.isChecked()||!VDTransfers.supported(link)){say("Enter a supported media URL and confirm permission.",R.drawable.chibi_think);return;}if(clipEnabled.isChecked()){say("Transfer Centre supports full media only. Use regular download for clips.",R.drawable.chibi_think);return;}Job j=selectedJob(link);if(j==null)return;String folder=options().getString("download_folder","");if(!scheduled){queueTransfer(j,folder,0);return;}if(!VDTransfers.canSchedule(this)){royalBuilder().setTitle("Allow scheduled downloads").setMessage("Android requires special access to start an explicitly scheduled transfer at your chosen time. Allow Alarms & reminders, then return and schedule again.").setNegativeButton("Cancel",null).setPositiveButton("Open settings",(d,w)->{try{startActivity(new Intent(android.provider.Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM,Uri.parse("package:"+getPackageName())));}catch(Exception e){say("Open Alarms & reminders in Android settings.",R.drawable.chibi_think);}}).show();return;}Calendar now=Calendar.getInstance();new DatePickerDialog(this,(v,y,m,day)->{Calendar date=Calendar.getInstance();date.set(y,m,day);new TimePickerDialog(this,(tv,h,min)->{date.set(Calendar.HOUR_OF_DAY,h);date.set(Calendar.MINUTE,min);date.set(Calendar.SECOND,0);date.set(Calendar.MILLISECOND,0);long time=date.getTimeInMillis();if(time<=System.currentTimeMillis()){say("Choose a future time.",R.drawable.chibi_think);return;}queueTransfer(j,folder,time);},now.get(Calendar.HOUR_OF_DAY),now.get(Calendar.MINUTE),true).show();},now.get(Calendar.YEAR),now.get(Calendar.MONTH),now.get(Calendar.DAY_OF_MONTH)).show();}
     private void queueTransfer(Job j,String folder,long due){try{VDTransfers.Task task=new VDTransfers.Task(j.link,j.selected,j.exactFormat,folder,j.key(),j.retry,due);VDTransfers.add(this,task);say(due>0?"Scheduled. Open Transfer Centre for details.":"Added to Transfer Centre.",R.drawable.chibi_excited);transferPermission();transferCentre();}catch(Exception e){say("Transfer not added: "+message(e),R.drawable.chibi_sad);}}
     private void transferCentre(){RoyalSheet s=new RoyalSheet("Transfer Centre","Background • up to two full-media jobs • schedule");s.body.addView(text("Set a link and quality on Home. The regular Clip Downloader and Media Studio remain separate. Paused transfers retain partial files when the source supports continuation.",13,MUTED));LinearLayout addRow=row();addRow.addView(button("Start / add",()->{s.dialog.dismiss();transferAdd(false);}),new LinearLayout.LayoutParams(0,-2,1));addRow.addView(button("Schedule",()->{s.dialog.dismiss();transferAdd(true);}),new LinearLayout.LayoutParams(0,-2,1));s.body.addView(addRow);LinearLayout list=column();s.body.addView(list);Handler h=new Handler(Looper.getMainLooper());Runnable[] render={null};render[0]=()->{if(!s.dialog.isShowing()||isFinishing())return;list.removeAllViews();for(VDTransfers.Task t:VDTransfers.list(this)){LinearLayout c=panel();c.addView(text(t.state+" • "+formats[t.selected],14,GOLD));c.addView(text(t.link,12,IVORY));c.addView(text(t.due>0?new java.text.SimpleDateFormat("dd MMM, HH:mm",Locale.getDefault()).format(new Date(t.due)):t.detail,12,MUTED));if(t.state.equals("Running")||t.state.equals("Saving")){ProgressBar b=bar();b.setIndeterminate(t.percent<0||t.state.equals("Saving"));if(t.percent>=0)b.setProgress(t.percent);c.addView(b,new LinearLayout.LayoutParams(-1,dp(7)));}if(!t.finalState()){LinearLayout r=row();boolean stopped=t.state.equals("Paused")||t.state.equals("Failed")||t.state.equals("Scheduled");Button first=button(stopped?"Resume now":"Pause",()->{try{if(stopped)VDTransfers.resume(this,t.id);else VDTransfers.action(this,t.id,false);}catch(Exception e){say(message(e),R.drawable.chibi_sad);}});first.setEnabled(!t.state.equals("Saving")&&!t.state.equals("Pausing")&&!t.state.equals("Cancelling"));r.addView(first,new LinearLayout.LayoutParams(0,-2,1));Button x=button("Cancel",()->royalBuilder().setTitle("Cancel transfer?").setMessage("Incomplete files for this transfer will be removed. Completed media is not deleted.").setNegativeButton("Keep",null).setPositiveButton("Cancel transfer",(d,w)->VDTransfers.action(this,t.id,true)).show());x.setEnabled(!t.state.equals("Saving")&&!t.state.equals("Cancelling")&&!t.state.equals("Pausing"));r.addView(x,new LinearLayout.LayoutParams(0,-2,1));c.addView(r);}appendCard(list,c);}if(VDTransfers.list(this).isEmpty())list.addView(text("No transfers yet.",14,MUTED));h.postDelayed(render[0],1500);};s.actions("Close",s.dialog::dismiss,"Refresh",()->{h.removeCallbacks(render[0]);render[0].run();});s.dialog.setOnDismissListener(d->{h.removeCallbacks(render[0]);refreshHistory();refreshStorage();});s.show();render[0].run();}
-    private void findAuthorizedAudio(RecordingMatcher.Track ref){String title=ref.title,artist=ref.artist;if(title.trim().length()<2||title.length()>150||artist.length()>150){say("Enter a track title and artist.",R.drawable.chibi_think);return;}if(busy||transferBlocked())return;busy(true);cancelled=false;say("Searching licensed archive recordings…",R.drawable.chibi_think);executor.execute(()->{ArrayList<String[]> matches=new ArrayList<>();try{String clean=title.replaceAll("[^\\p{L}\\p{N} .'-]"," ").trim(),who=artist.replaceAll("[^\\p{L}\\p{N} .'-]"," ").trim();if(clean.length()<2)throw new IOException("Enter a track title");String q="mediatype:audio AND title:\""+clean+"\""+(who.isEmpty()?"":" AND creator:\""+who+"\"");JSONArray docs;try{docs=archiveSearchDocs(q+" AND licenseurl:http*creativecommons*");}catch(Exception rejected){if(cancelled||message(rejected).contains("429"))throw rejected;docs=null;}if(!cancelled&&(docs==null||docs.length()==0))docs=archiveSearchDocs(q);if(docs==null)docs=new JSONArray();int metadataFailures=0,metadataChecked=0;for(int i=0;i<docs.length()&&matches.size()<15&&!cancelled;i++){JSONObject doc=docs.optJSONObject(i);if(doc==null)continue;String id=doc.optString("identifier");if(!id.matches("[A-Za-z0-9_.-]{1,150}"))continue;JSONObject meta;try{meta=archiveJson("https://archive.org/metadata/"+Uri.encode(id));metadataChecked++;}catch(Exception unavailable){metadataFailures++;if(message(unavailable).contains("429"))break;continue;}JSONObject m=meta.optJSONObject("metadata");if(m==null||meta.optBoolean("is_dark"))continue;String licence=MusicSourcePolicy.licenseUrl(m.optString("licenseurl",""));if(licence.isEmpty())continue;JSONArray files=meta.optJSONArray("files");if(files==null)continue;for(int k=0;k<files.length()&&matches.size()<15;k++){JSONObject f=files.optJSONObject(k);if(f==null||!"original".equals(f.optString("source"))||f.optBoolean("private")||"true".equalsIgnoreCase(f.optString("private")))continue;String n=f.optString("name");if(!n.toLowerCase(Locale.ROOT).matches(".*\\.(flac|wav)")||n.contains("..")||n.startsWith("/"))continue;String l="https://archive.org/download/"+Uri.encode(id)+"/"+Uri.encode(n,"/");String fileTitle=firstMusic(musicString(f,"title"),MusicSourcePolicy.fileTitle(n));String creator=firstMusic(musicString(f,"artist"),musicString(f,"creator"),musicString(m,"creator"),musicString(doc,"creator"));int rank=MusicSourcePolicy.titleEvidence(ref.title,fileTitle,ref.artist,creator);if(rank==0)continue;matches.add(new String[]{doc.optString("title",id)+" • "+doc.optString("creator","Unknown creator")+"\n"+n,licence,l,"https://archive.org/details/"+Uri.encode(id),n.toLowerCase(Locale.ROOT).endsWith(".flac")?"FLAC":"WAV",f.optString("size",""),Integer.toString(rank)});}}matches.sort((x,y)->Integer.compare(Integer.parseInt(y[6]),Integer.parseInt(x[6])));final boolean incomplete=metadataFailures>0;if(metadataFailures>0&&metadataChecked==0)throw new IOException("Archive item metadata unavailable. Please try again later.");ui(()->{busy(false);if(cancelled)return;if(matches.isEmpty()){say("No matching archive file",R.drawable.chibi_think);royalBuilder().setTitle("No matching FLAC or WAV").setMessage("No matching licensed original was found on Internet Archive. Search YouTube for another version?"+(incomplete?" Some item metadata could not be checked; retry later.":"")).setNegativeButton("Close",null).setPositiveButton("Find audio",(d,w)->searchAudioSources(ref.title,ref.artist)).show();return;}RoyalSheet sheet=new RoyalSheet("Authorized audio candidates","Confirm the recording and license yourself; not verified Spotify audio."+(incomplete?" Some items could not be checked.":""));for(String[] hit:matches){LinearLayout c=panel();c.addView(text(hit[0],14,IVORY));long bytes=0;try{bytes=Long.parseLong(hit[5]);}catch(NumberFormatException ignored){}c.addView(text(hit[4]+" • "+(bytes>0?size(bytes):"Size unknown")+" • Original source • "+(hit[6].equals("2")?"Title and artist agree":"Title agrees; review artist"),12,MUTED));c.addView(text(hit[1],11,GOLD));c.addView(button("Review source",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(hit[3])));}catch(Exception ignored){}}));c.addView(button("Save this original",()->royalBuilder().setTitle("Confirm recording & permission").setMessage("This is a candidate from Internet Archive, not a guaranteed identical recording. Verify the rights, license conditions and recording before saving.\n"+hit[1]).setNegativeButton("Cancel",null).setPositiveButton("I confirm",(d,w)->{sheet.dialog.dismiss();saveOriginalAudio(hit[2]);}).show()));appendCard(sheet.body,c);}sheet.actions("Close",sheet.dialog::dismiss,"Done",sheet.dialog::dismiss);sheet.show();});}catch(Exception e){ui(()->{busy(false);say("Source search failed: "+message(e),R.drawable.chibi_sad);});}});}
+    private void findAuthorizedAudio(RecordingMatcher.Track ref){String title=ref.title,artist=ref.artist;if(title.trim().length()<2||title.length()>150||artist.length()>150){say("Enter a track title and artist.",R.drawable.chibi_think);return;}if(busy||transferBlocked())return;busy(true);cancelled=false;say("Searching licensed archive recordings…",R.drawable.chibi_think);executor.execute(()->{ArrayList<String[]> matches=new ArrayList<>();try{String clean=title.replaceAll("[^\\p{L}\\p{N} .'-]"," ").trim(),who=artist.replaceAll("[^\\p{L}\\p{N} .'-]"," ").trim();if(clean.length()<2)throw new IOException("Enter a track title");String q="mediatype:audio AND title:\""+clean+"\""+(who.isEmpty()?"":" AND creator:\""+who+"\"");JSONArray docs;try{docs=archiveSearchDocs(q+" AND licenseurl:http*creativecommons*");}catch(Exception rejected){if(cancelled||message(rejected).contains("429"))throw rejected;docs=null;}if(!cancelled&&(docs==null||docs.length()==0))docs=archiveSearchDocs(q);if(docs==null)docs=new JSONArray();int metadataFailures=0,metadataChecked=0;for(int i=0;i<docs.length()&&matches.size()<15&&!cancelled;i++){JSONObject doc=docs.optJSONObject(i);if(doc==null)continue;String id=doc.optString("identifier");if(!id.matches("[A-Za-z0-9_.-]{1,150}"))continue;JSONObject meta;try{meta=archiveJson("https://archive.org/metadata/"+Uri.encode(id));metadataChecked++;}catch(Exception unavailable){metadataFailures++;if(message(unavailable).contains("429"))break;continue;}JSONObject m=meta.optJSONObject("metadata");if(m==null||meta.optBoolean("is_dark"))continue;String licence=MusicSourcePolicy.licenseUrl(m.optString("licenseurl",""));if(licence.isEmpty())continue;JSONArray files=meta.optJSONArray("files");if(files==null)continue;for(int k=0;k<files.length()&&matches.size()<15;k++){JSONObject f=files.optJSONObject(k);if(f==null||!"original".equals(f.optString("source"))||f.optBoolean("private")||"true".equalsIgnoreCase(f.optString("private")))continue;String n=f.optString("name");if(!n.toLowerCase(Locale.ROOT).matches(".*\\.(flac|wav)")||n.contains("..")||n.startsWith("/"))continue;String l="https://archive.org/download/"+Uri.encode(id)+"/"+Uri.encode(n,"/");String fileTitle=firstMusic(musicString(f,"title"),MusicSourcePolicy.fileTitle(n));String creator=firstMusic(musicString(f,"artist"),musicString(f,"creator"),musicString(m,"creator"),musicString(doc,"creator"));int rank=MusicSourcePolicy.titleEvidence(ref.title,fileTitle,ref.artist,creator);if(rank==0)continue;matches.add(new String[]{doc.optString("title",id)+" • "+doc.optString("creator","Unknown creator")+"\n"+n,licence,l,"https://archive.org/details/"+Uri.encode(id),n.toLowerCase(Locale.ROOT).endsWith(".flac")?"FLAC":"WAV",f.optString("size",""),Integer.toString(rank)});}}matches.sort((x,y)->Integer.compare(Integer.parseInt(y[6]),Integer.parseInt(x[6])));final boolean incomplete=metadataFailures>0;if(metadataFailures>0&&metadataChecked==0)throw new IOException("Archive item metadata unavailable. Please try again later.");ui(()->{busy(false);if(cancelled)return;if(matches.isEmpty()){say("No matching archive file",R.drawable.chibi_think);royalBuilder().setTitle("No matching FLAC or WAV").setMessage("No matching licensed original was found on Internet Archive. Search YouTube for another version?"+(incomplete?" Some item metadata could not be checked; retry later.":"")).setNegativeButton("Close",null).setPositiveButton("Find audio",(d,w)->searchAudioSources(ref.title,ref.artist,ref.durationMs)).show();return;}RoyalSheet sheet=new RoyalSheet("Authorized audio candidates","Confirm the recording and license yourself; not verified Spotify audio."+(incomplete?" Some items could not be checked.":""));for(String[] hit:matches){LinearLayout c=panel();c.addView(text(hit[0],14,IVORY));long bytes=0;try{bytes=Long.parseLong(hit[5]);}catch(NumberFormatException ignored){}c.addView(text(hit[4]+" • "+(bytes>0?size(bytes):"Size unknown")+" • Original source • "+(hit[6].equals("2")?"Title and artist agree":"Title agrees; review artist"),12,MUTED));c.addView(text(hit[1],11,GOLD));c.addView(button("Review source",()->{try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(hit[3])));}catch(Exception ignored){}}));c.addView(button("Save this original",()->royalBuilder().setTitle("Confirm recording & permission").setMessage("This is a candidate from Internet Archive, not a guaranteed identical recording. Verify the rights, license conditions and recording before saving.\n"+hit[1]).setNegativeButton("Cancel",null).setPositiveButton("I confirm",(d,w)->{sheet.dialog.dismiss();saveOriginalAudio(hit[2]);}).show()));appendCard(sheet.body,c);}sheet.actions("Close",sheet.dialog::dismiss,"Done",sheet.dialog::dismiss);sheet.show();});}catch(Exception e){ui(()->{busy(false);say("Source search failed: "+message(e),R.drawable.chibi_sad);});}});}
     private JSONArray archiveSearchDocs(String query)throws Exception{
         String address="https://archive.org/advancedsearch.php?q="+Uri.encode(query)+"&fl%5B%5D=identifier&fl%5B%5D=title&fl%5B%5D=creator&rows=20&page=1&output=json";
         JSONObject root=archiveJson(address);
