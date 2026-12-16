@@ -20,7 +20,7 @@ jobs:
           set -euo pipefail
           mkdir -p /tmp/vd-classes
           P=app/src/main/java/com/videodesk/android
-          javac -encoding UTF-8 --release 8 -d /tmp/vd-classes "$P/RecordingMatcher.java" "$P/AudioIdentity.java" validation/MatchingSmoke.java
+          javac -encoding UTF-8 --release 8 -d /tmp/vd-classes "$P/RecordingMatcher.java" "$P/AudioIdentity.java" "$P/MusicSourcePolicy.java" validation/MatchingSmoke.java
           java -cp /tmp/vd-classes com.videodesk.android.MatchingSmoke
       - uses: gradle/actions/setup-gradle@v4
         with:
