@@ -1,0 +1,9 @@
+Video Desk recording comparison preview
+
+Chromaprint 1.6.2, Copyright Lukas Lalinsky and upstream contributors.
+Exact upstream source: https://github.com/acoustid/chromaprint/tree/3b38c100022bdfb49be7797c4828a476f1621d55
+Source archive: https://github.com/acoustid/chromaprint/archive/3b38c100022bdfb49be7797c4828a476f1621d55.tar.gz
+Upstream license: MIT and LGPL-2.1, with BSD-3-Clause KissFFT.
+See chromaprint-LICENSE.md, chromaprint-LGPL-2.1.txt and chromaprint-KissFFT.txt.
+Video Desk builds the separate shared Chromaprint library with the bundled KissFFT and without internal FFmpeg resampling, using already normalized PCM. The app's build and JNI bridge sources are in the repository.
+The preview does not claim exact master identity, rights or commercial accuracy.
