@@ -61,9 +61,12 @@ jobs:
           assert 'AudioRank.within(job.expectedAudioMs,duration)' in src and 'comparison.verdict!=AudioIdentity.Verdict.SIMILAR_AUDIO' in src
           assert 'Topic official audio' in flow and 'AudioRank.identity' in flow and 'No exact match found' in flow
           print("PASS: three search entry points, audio policy, confirmation and JP checks")
-          topic=subprocess.run(["python3","app/src/main/assets/vd-yt-dlp","--flat-playlist","--skip-download","--dump-single-json","--socket-timeout","12","--retries","1","ytsearch8:ハロー Sou - Topic official audio"],capture_output=True,text=True,timeout=90,check=True)
-          for item in json.loads(topic.stdout)["entries"]:
-              if item: print("Topic lookup",item.get("channel"),item.get("duration"),item.get("title","")[:65])
+          for query in ['ytsearch20:"ハロー" "Sou" "Provided to YouTube"', 'ytsearch20:ハロー Sou トピック','https://music.youtube.com/search?q=%E3%83%8F%E3%83%AD%E3%83%BC%20Sou&sp=EgWKAQIIAWoKEAkQBRAKEAMQBA%3D%3D']:
+              topic=subprocess.run(["python3","app/src/main/assets/vd-yt-dlp","--flat-playlist","--skip-download","--dump-single-json","--playlist-end","20","--socket-timeout","12","--retries","1",query],capture_output=True,text=True,timeout=90)
+              print("Source result",query,topic.returncode,topic.stderr[:170])
+              if topic.returncode:continue
+              for item in json.loads(topic.stdout)["entries"]:
+                  if item and ('ハロー' in item.get('title','') or item.get('id')=='1HO7O9O5pHM'): print("Topic lookup",item.get("id"),item.get("channel"),item.get("duration"),item.get("title","")[:65])
           res=subprocess.run(["python3","app/src/main/assets/vd-yt-dlp","--flat-playlist","--skip-download","--dump-single-json","--socket-timeout","12","--retries","1","ytsearch8:ハロー Sou"],capture_output=True,text=True,timeout=90)
           if res.returncode: print(res.stderr[:350])
           res.check_returncode()
