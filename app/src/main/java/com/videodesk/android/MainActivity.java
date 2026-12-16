@@ -363,15 +363,28 @@ public class MainActivity extends Activity {
     }
     private void runFingerprintComparison(ArrayList<Uri> uris){
         if(busy||transferBlocked())return;cancelled=false;busy(true);stage.setText("Recording comparison");say("Comparing local audio…",R.drawable.chibi_think);
-        executor.execute(()->{File dir=new File(workRoot(),"job-"+UUID.randomUUID());String report;
+        executor.execute(()->{File dir=new File(workRoot(),"job-"+UUID.randomUUID());String report;boolean completed=false;
             try{initEngine();if(cancelled)throw new IOException("Cancelled");if(!dir.mkdirs())throw new IOException("Cannot create working folder");
                 int[][] fp=new int[2][];long[] duration=new long[2];
-                for(int i=0;i<2;i++){File input=new File(dir,"audio"+i+".media");copyFingerprintInput(uris.get(i),input);duration[i]=fingerprintDuration(input);fp[i]=extractFingerprint(input,new File(dir,"audio"+i+".raw"),dir,duration[i]);if(!input.delete())throw new IOException("Could not clear temporary audio");}
+                for(int i=0;i<2;i++){
+                    if(cancelled||closed)throw new IOException("Cancelled");
+                    final int number=i+1;
+                    ui(()->{if(!closed&&!cancelled)say("Analyzing recording "+number+" of 2…",R.drawable.chibi_think);});
+                    File input=new File(dir,"audio"+i+".media");copyFingerprintInput(uris.get(i),input);duration[i]=fingerprintDuration(input);fp[i]=extractFingerprint(input,new File(dir,"audio"+i+".raw"),dir,duration[i]);if(!input.delete())throw new IOException("Could not clear temporary audio");}
+                if(cancelled||closed)throw new IOException("Cancelled");
                 AudioIdentity.Result result=AudioIdentity.compare(fp[0],fp[1],duration[0],duration[1]);
-                String details=Double.isNaN(result.bitError)?"":String.format(Locale.ROOT,"\nGlobal bit error: %.2f%%\nCoverage: %.1f%%\nWorst local window: %.2f%%",result.bitError*100,result.coverage*100,result.worstWindowError*100);
+                String details=String.format(Locale.ROOT,"\nDuration  %.1f s and %.1f s",duration[0]/1000.0,duration[1]/1000.0);
+                if(result.comparedWords==0){
+                    details+=result.verdict==AudioIdentity.Verdict.DIFFERENT_AUDIO?
+                        "\nThe lengths differ too much. No fingerprint comparison was made.":
+                        "\nNot enough usable audio to compare. Try longer recordings with less silence.";
+                }else details+=String.format(Locale.ROOT,"\nGlobal bit error: %.2f%%\nCoverage: %.1f%%\nWorst local window: %.2f%%",result.bitError*100,result.coverage*100,result.worstWindowError*100);
+                if(result.comparedWords>0&&result.verdict==AudioIdentity.Verdict.INCONCLUSIVE)
+                    details+="\nThe match is uncertain. Listen to both files before choosing.";
+                completed=true;
                 report=result.verdict.name().replace('_',' ')+details+"\n\nExperimental similarity estimate. Not proof of an exact master or permission to download."+(NativeFingerprint.available()?"\nBackend: normalized PCM + Chromaprint":"\nBackend: FFmpeg Chromaprint muxer");
             }catch(Exception e){report=cancelled?"Cancelled":message(e);}finally{studioProcess=null;File[] fs=dir.listFiles();if(fs!=null)for(File f:fs)f.delete();dir.delete();}
-            final String result=report;ui(()->{busy(false);if(cancelled||closed)return;say("Recording comparison finished",R.drawable.chibi_think);royalBuilder().setTitle("Recording comparison").setMessage(result).setPositiveButton("Close",null).show();});
+            final String result=report;final boolean success=completed;ui(()->{busy(false);if(cancelled||closed)return;say(success?"Recording comparison finished":"Could not compare recordings",R.drawable.chibi_think);royalBuilder().setTitle("Recording comparison").setMessage(result).setPositiveButton("Close",null).show();});
         });
     }
     private void saveOriginalAudio(String link){if(transferBlocked())return;if(busy||transferBlocked())return;busy(true);cancelled=false;stage.setText("Original audio");download.setIndeterminate(true);say("Saving source audio without conversion…",R.drawable.chibi_excited);executor.execute(()->{File dir=new File(workRoot(),"job-"+UUID.randomUUID());try{if(!dir.mkdirs())throw new IOException("Cannot create working folder");String segment=Uri.parse(link).getLastPathSegment();String name=segment==null?"Original.flac":segment.replaceAll("[^\\p{L}\\p{N} ._-]","_");String ext=linkPathExtension(link);if(name.length()>140||name.startsWith(".")||!name.toLowerCase(Locale.ROOT).endsWith("."+ext))name="Original-"+UUID.randomUUID().toString().substring(0,8)+"."+ext;File f=new File(dir,name);downloadVerifiedFile(link,f,-1,4L*1024*1024*1024,false);try(RandomAccessFile r=new RandomAccessFile(f,"r")){byte[] header=new byte[12];r.readFully(header);String a=new String(header,0,4,java.nio.charset.StandardCharsets.US_ASCII),b=new String(header,8,4,java.nio.charset.StandardCharsets.US_ASCII);if(ext.equals("flac")?!a.equals("fLaC"):!(a.equals("RIFF")||a.equals("RF64"))||!b.equals("WAVE"))throw new IOException("File does not match the requested audio container");}MediaExtractor extractor=new MediaExtractor();try{extractor.setDataSource(f.getAbsolutePath());boolean audio=false;for(int i=0;i<extractor.getTrackCount();i++){String mime=extractor.getTrackFormat(i).getString(MediaFormat.KEY_MIME);if(mime==null||!(ext.equals("flac")?(mime.equals("audio/flac")||mime.equals("audio/x-flac")):mime.equals("audio/raw")))continue;extractor.selectTrack(i);if(extractor.getSampleSize()>0)audio=true;extractor.unselectTrack(i);}if(!audio)throw new IOException("No readable FLAC or PCM WAV audio track");}finally{extractor.release();}if(cancelled||closed)return;final String quality=MusicSourcePolicy.describeFile(f,ext);Uri saved=saveMedia(f);String savedName=displayName(saved,f.getName());rememberDownload(saved,savedName,link+"|original");recordSaved(f.length());ui(()->{download.setProgress(100);conversion.setProgress(100);say("Original audio saved: "+savedName+" • "+quality,R.drawable.chibi_star);});}catch(Exception e){ui(()->say(cancelled?"Cancelled":"Original audio failed: "+message(e),R.drawable.chibi_sad));}finally{File[] files=dir.listFiles();if(files!=null)for(File f:files)f.delete();dir.delete();ui(()->{download.setIndeterminate(false);busy(false);refreshHistory();refreshStorage();});}});}
