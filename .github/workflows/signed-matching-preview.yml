@@ -76,6 +76,8 @@ jobs:
           print("Selectable search results",len(valid))
           assert any("Sou".lower() in (str(r.get("channel"))+" "+r["title"]).lower() and "ハロー" in r["title"] for r in valid)
           PY
+      - name: Check catalogue and lyrics availability
+        run: python3 validation/provider_probe.py
       - name: Build signed APK
         env:
           KEY_B64: ${{ secrets.VD_KEYSTORE_BASE64 }}
@@ -94,7 +96,8 @@ jobs:
           printf '%s' "$KEY_B64" | base64 --decode > "$VD_KEYSTORE"
           gradle assembleRelease --no-daemon --stacktrace
           cp app/build/outputs/apk/release/app-release.apk VideoDesk.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs VideoDesk.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs VideoDesk.apk | tee "$RUNNER_TEMP/cert.txt"
+          grep -Fx "Signer #1 certificate SHA-256 digest: bb14827fc084ac447d32d6d723e6a4b58f56ae9f3b7f3b0f1cca587fbcad1682" "$RUNNER_TEMP/cert.txt"
       - name: Verify signed artifact contents
         run: |
           python3 - <<'PY'
@@ -115,4 +118,4 @@ jobs:
             VideoDesk.apk
             VideoDesk.apk.sha256
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 30

@@ -46,6 +46,13 @@ final class SongRules {
         }
         return lo-1;
     }
+    static String translation(List<Line> lines,int index,long ms){
+        if(lines.isEmpty())return "";
+        if(lines.get(0).ms<0||ms<0)return index>=0&&index<lines.size()?lines.get(index).text:"";
+        int i=current(lines,ms);
+        if(i+1<lines.size()&&(i<0||lines.get(i+1).ms-ms<ms-lines.get(i).ms))i++;
+        return i>=0&&Math.abs(lines.get(i).ms-ms)<=500?lines.get(i).text:"";
+    }
     static boolean matches(String t,String a,long ms,String name,String artist,long actual){
         return AudioRank.same(t,name)&&AudioRank.same(a,artist)&&AudioRank.within(ms,actual);
     }

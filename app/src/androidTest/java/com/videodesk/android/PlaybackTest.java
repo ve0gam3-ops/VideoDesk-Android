@@ -72,6 +72,8 @@ public class PlaybackTest {
             tap("Play all  ·  1");
             waitFor(()->player.isPlaying()&&player.getCurrentPosition()>250,"Playback failed");
             assertEquals(40000,ui(()->player.getDuration()).longValue(),100);
+            tap("♡");tap("♡ Favourites");
+            assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"StudioTest.wav")));
             tap("Lyrics");tap("Verse");
             waitFor(()->player.getCurrentPosition()>=12000,"Lyric seek failed");
             tap("Pause");

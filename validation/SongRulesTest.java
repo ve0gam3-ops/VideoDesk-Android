@@ -10,6 +10,9 @@ public class SongRulesTest {
         check(SongRules.current(SongRules.parse("plain\ntext"),999)==-1);
         check(SongRules.parse("[offset:-500]\n[00:02]line").get(0).ms==2500);
         check(SongRules.parse("[ti:title]").isEmpty());
+        check(SongRules.translation(l,0,2000).equals("ハロー"));
+        check(SongRules.translation(l,0,3000).isEmpty());
+        check(SongRules.translation(SongRules.parse("First\nSecond"),1,2000).equals("Second"));
         check(SongRules.clock(210000).equals("3:30"));
         for(int i=180;i<=240;i++)check(SongRules.matches("ハロー","Sou",210000,"ハロー","Sou",1000L*i)==(Math.abs(i-210)<=2));
         check(!SongRules.matches("SPECIALZ","King Gnu",238000,"SPECIALZ","Cover",238000));
