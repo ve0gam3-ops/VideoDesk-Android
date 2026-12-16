@@ -22,8 +22,28 @@ def get_archive(meta,work,kind):
     expected=checksums(meta/"data/download"/f"autotagging_moodtheme_{kind}_sha256_tars.txt")[name]
     target=work/name
     url=f"{BASE}/{kind}/{name}"
-    # One request per archive; never retry a rate-limited response.
-    run("curl","--fail","--show-error","--silent","--location","--proto","=https","--proto-redir","=https","--connect-timeout","25","--max-time","600","--max-filesize",str(2200000000 if kind=="audio" else 950000000),url,"-o",target,timeout=620)
+    # Retain partial bytes between bounded attempts. Never retry HTTP errors.
+    import os
+    cache=pathlib.Path(os.environ.get("VD_ARCHIVE_CACHE",str(work)))
+    cache.mkdir(parents=True,exist_ok=True)
+    target=cache/name
+    cap=2200000000 if kind=="audio" else 950000000
+    if target.exists() and sha(target)==expected:
+        print(kind,"verified cached archive",flush=True)
+    else:
+        for attempt in range(3):
+            before=target.stat().st_size if target.exists() else 0
+            if before>=cap:raise ValueError("Archive exceeds size limit")
+            cmd=["curl","--fail","--show-error","--silent","--location","--proto","=https","--proto-redir","=https","--connect-timeout","25","--max-time","900","--max-filesize",str(cap),"--speed-limit","16384","--speed-time","90"]
+            if before:cmd+=["--continue-at","-"]
+            proc=subprocess.run(cmd+[url,"-o",str(target)],timeout=925)
+            after=target.stat().st_size if target.exists() else 0
+            if after>cap:raise ValueError("Archive exceeds size limit")
+            if proc.returncode==0:break
+            if proc.returncode not in (18,28,56) or after<=before or attempt==2:
+                raise IOError(f"Archive transfer stopped: curl {proc.returncode}; {after} bytes retained")
+            print(kind,"resuming after transient transfer failure",after,flush=True)
+            time.sleep(15)
     actual=sha(target)
     if actual!=expected:raise ValueError("Archive SHA256 mismatch")
     print(kind,"archive verified",target.stat().st_size,flush=True)
