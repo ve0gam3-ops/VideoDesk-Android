@@ -1,0 +1,24 @@
+name: Check public music search
+on:
+  push:
+    branches: [vd-2.0-music-preview]
+    paths: ['.github/workflows/provider-test.yml']
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect Wikimedia result structure
+        run: |
+          python3 - <<'PY'
+          from urllib.request import Request, urlopen
+          import json
+          for q in ['Beethoven%20filetype%3Aaudio','Beethoven%20filemime%3Aaudio','Beethoven%20ogg','Beethoven%20filetype%3Aaudio%20haswbstatement%3AP31']:
+              url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url%7Cmime&gsrsearch="+q
+              try:
+                  with urlopen(Request(url,headers={'User-Agent':'VideoDesk/2.0 (https://github.com/ve0gam3-ops/VideoDesk-Android)'}),timeout=12) as response:
+                      data=json.load(response)
+                  print('Result',q,str(data)[:650])
+              except Exception as e: print('Failure',e)
+          PY
