@@ -1,0 +1,49 @@
+name: Publish verified Video Desk 1.7.3
+on:
+  push:
+    branches: [vd-1.7-signed-preview]
+    paths: ['.github/workflows/publish-v16.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: videodesk-release
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: e9132b85f8f3ae5dbcb38b8bc2816e5e04cad737
+      EXPECTED: e3256974668d011c49a76cd03966d5a7b847d63f0c7e3c8d79d71e53aafc47e0
+    steps:
+      - name: Check exact signed APK and previous signing identity
+        run: |
+          set -euo pipefail
+          gh run download 49774381648 -n VideoDesk-1.7.3-signed-preview
+          echo "$EXPECTED  VideoDesk.apk" | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs VideoDesk.apk > new.cert
+          grep -Fx 'Signer #1 certificate SHA-256 digest: bb14827fc084ac447d32d6d723e6a4b58f56ae9f3b7f3b0f1cca587fbcad1682' new.cert
+          "$tools/aapt" dump badging VideoDesk.apk > info.txt
+          grep "^package: name='com.videodesk.android' versionCode='16' versionName='1.7.3'" info.txt
+          old=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          echo "Previous release $old"
+          [[ $old =~ ^v?[0-9]+$ && ${old#v} -lt 16 ]]
+          gh release download "$old" -p VideoDesk.apk -D previous
+          "$tools/apksigner" verify --print-certs previous/VideoDesk.apk > old.cert
+          diff <(grep 'certificate SHA-256 digest:' old.cert) <(grep 'certificate SHA-256 digest:' new.cert)
+      - name: Publish and verify in-app update
+        run: |
+          set -euo pipefail
+          gh release create v16 VideoDesk.apk --target "$SOURCE" --latest --title "Video Desk 1.7.3" --notes "Music results now rank title, artist and available duration. Expand Other versions to review alternatives. Compact controls include artwork, listening, source quality lookup and audio saving with permission. Best match is a metadata estimate. Physical phone testing is pending."
+          for i in {1..8}; do
+            gh api "repos/$GH_REPO/releases/latest" > latest.json
+            if jq -e --arg url "https://github.com/$GH_REPO/releases/download/v16/VideoDesk.apk" '.tag_name=="v16" and .draft==false and .prerelease==false and any(.assets[]; .name=="VideoDesk.apk" and .browser_download_url==$url)' latest.json; then
+              curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/v16/VideoDesk.apk" -o published.apk
+              echo "$EXPECTED  published.apk" | sha256sum -c -
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
