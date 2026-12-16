@@ -242,7 +242,7 @@ public class MainActivity extends Activity {
         EditText title=timestamp("Track title"),artist=timestamp("Artist (optional)");title.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(150)});artist.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(150)});searchCard.addView(title);searchCard.addView(artist);
         Button search=button("Find licensed recordings",()->{String t=title.getText().toString().trim(),a=artist.getText().toString().trim();if(t.length()<2)return;sheet.dialog.dismiss();findAuthorizedAudio(t,a);});search.setEnabled(false);searchCard.addView(search);
         Button catalogue=button("Find official store listings",()->{String t=title.getText().toString().trim(),a=artist.getText().toString().trim();if(t.isEmpty()||a.isEmpty()){note.setText("Enter both title and artist for catalogue matching.");return;}RecordingMatcher.Track r=reference.get();if(r==null||!t.equals(r.title)||!a.equals(r.artist))r=new RecordingMatcher.Track(t,a,0,"","","");sheet.dialog.dismiss();findMusicStoreListings(r);});searchCard.addView(catalogue);appendCard(sheet.body,searchCard);
-        LinearLayout identityCard=panel();identityCard.addView(text("Recording comparison (preview)",17,GOLD));identityCard.addView(text("Compare two audio files you already have permission to use. On-device only; requires Chromaprint support in the installed engine.",13,MUTED));identityCard.addView(button("Compare local recordings",()->{sheet.dialog.dismiss();pickFingerprintAudio();}));appendCard(sheet.body,identityCard);
+        LinearLayout identityCard=panel();identityCard.addView(text("Recording comparison (preview)",17,GOLD));identityCard.addView(text("Compare two audio files you already have permission to use. On-device only; uses the native Chromaprint library when available.",13,MUTED));identityCard.addView(button("Compare local recordings",()->{sheet.dialog.dismiss();pickFingerprintAudio();}));appendCard(sheet.body,identityCard);
         LinearLayout directCard=panel();directCard.addView(text("Save direct audio file",17,GOLD));directCard.addView(text("Internet Archive or Wikimedia • original FLAC / PCM WAV",13,MUTED));
         EditText input=timestamp("https://…/recording.flac");input.setInputType(android.text.InputType.TYPE_CLASS_TEXT|android.text.InputType.TYPE_TEXT_VARIATION_URI);if(isLosslessLink(current))input.setText(current);directCard.addView(input);
         TextView validation=text("",12,MUTED);directCard.addView(validation);CheckBox permission=new CheckBox(this);permission.setText("I have permission to save this file.");checkStyle(permission);directCard.addView(permission);appendCard(sheet.body,directCard);
@@ -274,6 +274,7 @@ public class MainActivity extends Activity {
         MediaExtractor ex=new MediaExtractor();try{ex.setDataSource(file.getAbsolutePath());for(int i=0;i<ex.getTrackCount();i++){MediaFormat f=ex.getTrackFormat(i);String mime=f.getString(MediaFormat.KEY_MIME);if(mime!=null&&mime.startsWith("audio/")&&f.containsKey(MediaFormat.KEY_DURATION)){long ms=f.getLong(MediaFormat.KEY_DURATION)/1000;if(ms>0&&ms<=7200000)return ms;break;}}}finally{ex.release();}throw new IOException("Audio duration unavailable or exceeds two hours");
     }
     private int[] extractFingerprint(File input,File raw,File dir,long duration)throws Exception{
+        if(NativeFingerprint.available())return extractNativeFingerprint(input,raw,dir,duration);
         File bin=new File(getApplicationInfo().nativeLibraryDir,"libffmpeg.so");
         if(!bin.isFile())throw new IOException("Bundled FFmpeg unavailable");
         File logFile=new File(dir,"fingerprint.log");
@@ -293,6 +294,42 @@ public class MainActivity extends Activity {
             java.nio.IntBuffer ib=java.nio.ByteBuffer.wrap(bytes).order(java.nio.ByteOrder.LITTLE_ENDIAN).asIntBuffer();int[] words=new int[ib.remaining()];ib.get(words);return words;
         }finally{if(p.isAlive())p.destroyForcibly();studioProcess=null;}
     }
+    private int[] extractNativeFingerprint(File input,File pcm,File dir,long duration)throws Exception{
+        File bin=new File(getApplicationInfo().nativeLibraryDir,"libffmpeg.so");
+        if(!bin.isFile())throw new IOException("Bundled FFmpeg unavailable");
+        final long cap=11025L*2L*7200L;
+        if(dir.getUsableSpace()<cap+64L*1024*1024)throw new IOException("Not enough temporary storage for full audio decoding");
+        File logFile=new File(dir,"fingerprint-decode.log");
+        ProcessBuilder pb=new ProcessBuilder(bin.getAbsolutePath(),"-nostdin","-hide_banner","-v","error","-xerror","-y","-protocol_whitelist","file,pipe","-i",input.getAbsolutePath(),"-map","0:a:0","-vn","-ac","1","-ar","11025","-c:a","pcm_s16le","-f","s16le","-fs",Long.toString(cap+1),pcm.getAbsolutePath()).directory(dir).redirectErrorStream(true).redirectOutput(logFile);
+        File packages=new File(getNoBackupFilesDir(),"youtubedl-android/packages");
+        pb.environment().put("LD_LIBRARY_PATH",new File(packages,"ffmpeg/usr/lib").getAbsolutePath()+":"+new File(packages,"python/usr/lib").getAbsolutePath());
+        if(cancelled)throw new IOException("Cancelled");
+        java.lang.Process p=pb.start();studioProcess=p;
+        try{
+            if(cancelled){p.destroyForcibly();throw new IOException("Cancelled");}
+            if(!p.waitFor(180,TimeUnit.SECONDS)){p.destroyForcibly();throw new IOException("Audio decoding timed out");}
+            if(cancelled)throw new IOException("Cancelled");
+            if(p.exitValue()!=0)throw new IOException("Full audio decoding failed");
+            long bytes=pcm.length();
+            if(bytes<=0||bytes>cap||bytes%2!=0)throw new IOException("Invalid or oversized decoded audio");
+            long decodedMs=bytes*1000L/(2L*11025L);
+            if(Math.abs(decodedMs-duration)>Math.max(2000,duration*.02))throw new IOException("Decoded duration disagrees with file duration");
+            byte[] data=new byte[65536];short[] samples=new short[32768];
+            try(NativeFingerprint fp=new NativeFingerprint();DataInputStream in=new DataInputStream(new BufferedInputStream(new FileInputStream(pcm)))){
+                long remaining=bytes;
+                while(remaining>0){
+                    if(cancelled||Thread.currentThread().isInterrupted())throw new IOException("Cancelled");
+                    int n=(int)Math.min(remaining,data.length);in.readFully(data,0,n);
+                    java.nio.ByteBuffer.wrap(data,0,n).order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(samples,0,n/2);
+                    fp.feed(samples,n/2);remaining-=n;
+                }
+                if(in.read()!=-1)throw new IOException("Audio changed during decode");
+                int[] words=fp.finish();
+                if(words.length<Math.max(150,decodedMs/1000.0*7.5-40)||words.length>decodedMs/1000.0*8.5+40)throw new IOException("Fingerprint length inconsistent with decoded audio");
+                return words;
+            }
+        }finally{if(p.isAlive())p.destroyForcibly();studioProcess=null;pcm.delete();}
+    }
     private void runFingerprintComparison(ArrayList<Uri> uris){
         if(busy||transferBlocked())return;cancelled=false;busy(true);stage.setText("Recording comparison");say("Comparing local audio…",R.drawable.chibi_think);
         executor.execute(()->{File dir=new File(workRoot(),"job-"+UUID.randomUUID());String report;
@@ -301,7 +338,7 @@ public class MainActivity extends Activity {
                 for(int i=0;i<2;i++){File input=new File(dir,"audio"+i+".media");copyFingerprintInput(uris.get(i),input);duration[i]=fingerprintDuration(input);fp[i]=extractFingerprint(input,new File(dir,"audio"+i+".raw"),dir,duration[i]);if(!input.delete())throw new IOException("Could not clear temporary audio");}
                 AudioIdentity.Result result=AudioIdentity.compare(fp[0],fp[1],duration[0],duration[1]);
                 String details=Double.isNaN(result.bitError)?"":String.format(Locale.ROOT,"\nGlobal bit error: %.2f%%\nCoverage: %.1f%%\nWorst local window: %.2f%%",result.bitError*100,result.coverage*100,result.worstWindowError*100);
-                report=result.verdict.name().replace('_',' ')+details+"\n\nExperimental similarity estimate. Not proof of an exact master or permission to download.";
+                report=result.verdict.name().replace('_',' ')+details+"\n\nExperimental similarity estimate. Not proof of an exact master or permission to download."+(NativeFingerprint.available()?"\nBackend: normalized PCM + Chromaprint":"\nBackend: FFmpeg Chromaprint muxer");
             }catch(Exception e){report=cancelled?"Cancelled":message(e);}finally{studioProcess=null;File[] fs=dir.listFiles();if(fs!=null)for(File f:fs)f.delete();dir.delete();}
             final String result=report;ui(()->{busy(false);if(cancelled||closed)return;say("Recording comparison finished",R.drawable.chibi_think);royalBuilder().setTitle("Recording comparison").setMessage(result).setPositiveButton("Close",null).show();});
         });
