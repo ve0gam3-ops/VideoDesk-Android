@@ -333,7 +333,8 @@ public class MainActivity extends Activity {
                 }
                 initEngine();
                 if(cancelled||closed)return;
-                for(String query:new String[]{"ytsearch8:"+term+" - Topic official audio","ytsearch8:"+term}){
+                String studio="ytsearch20:\""+title.replace("\""," ").trim()+"\" "+(artist.isEmpty()?"":"\""+artist.replace("\""," ").trim()+"\" ")+"\"Provided to YouTube\"";
+                for(String query:new String[]{studio,"ytsearch8:"+term}){
                     if(cancelled||closed)return;
                     try{
                         YoutubeDLRequest req=new YoutubeDLRequest(query);
@@ -343,7 +344,7 @@ public class MainActivity extends Activity {
                         if(cancelled||closed)return;
                         String raw=YoutubeDL.getInstance().execute(req,processId,(p,e,l)->Unit.INSTANCE).getOut();
                         JSONArray items=new JSONObject(raw.trim()).getJSONArray("entries");
-                        for(int i=0;i<items.length()&&i<8;i++){
+                        for(int i=0;i<items.length()&&i<20;i++){
                             JSONObject entry=items.optJSONObject(i);if(entry==null||entry.optBoolean("is_live"))continue;
                             String id=musicString(entry,"id"),name=musicString(entry,"title");
                             if(!id.matches("[A-Za-z0-9_-]{11}")||name.isEmpty()||!seen.add(id))continue;
@@ -353,17 +354,19 @@ public class MainActivity extends Activity {
                             int score=AudioRank.score(title,artist,referenceMs,name,channel,seconds);
                             int identity=AudioRank.identity(referenceCode,musicString(entry,"isrc"));
                             String reason="";
-                            if(identity<0){score=-100;reason=" • ISRC differs";}
+                            if(identity<0)continue;
                             else if(!AudioRank.within(referenceMs,actual)){
                                 score=Math.min(-30,score);
                                 reason=referenceMs<=0||actual<=0?" • Duration unknown":String.format(Locale.ROOT," • %+.1f s",(actual-referenceMs)/1000.0);
                             }else if(score<0)reason=" • Check version";
                             else if(identity==1){score+=40;reason=" • ISRC agrees";}
+                            if(score==-100)continue;
                             rows.add(new String[]{name,channel+(seconds>0?String.format(Locale.ROOT," • %d:%02d",seconds/60,seconds%60):"")+reason,"https://www.youtube.com/watch?v="+id,id,Integer.toString(score)});
                         }
                     }catch(Exception e){failed=true;if(message(e).contains("429"))break;}
                 }
                 rows.sort((x,y)->Integer.compare(Integer.parseInt(y[4]),Integer.parseInt(x[4])));
+                while(rows.size()>12)rows.remove(rows.size()-1);
             }catch(Exception e){failed=true;}
             finally{processId=null;ui(()->busy(false));}
             final boolean unavailable=failed;
