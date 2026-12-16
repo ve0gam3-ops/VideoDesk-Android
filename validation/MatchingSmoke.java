@@ -35,6 +35,30 @@ public final class MatchingSmoke {
         check(AudioIdentity.compare(x,edited,180000,180000).verdict==AudioIdentity.Verdict.INCONCLUSIVE,"segment substitution");
         check(AudioIdentity.compare(new int[1440],new int[1440],180000,180000).verdict==AudioIdentity.Verdict.INCONCLUSIVE,"silence");
         check(AudioIdentity.compare(x,x,180000,200000).verdict==AudioIdentity.Verdict.DIFFERENT_AUDIO,"duration gate");
+        check(MusicSourcePolicy.licenseUrl("http://www.creativecommons.org/licenses/by/4.0/").equals("https://creativecommons.org/licenses/by/4.0/"),"canonical CC URL");
+        check(MusicSourcePolicy.licenseUrl("https://creativecommons.org/publicdomain/mark/1.0/").endsWith("/1.0/"),"public domain mark");
+        check(MusicSourcePolicy.licenseUrl("https://creativecommons.org.evil.example/licenses/by/4.0/").isEmpty(),"reject lookalike license");
+        check(MusicSourcePolicy.licenseUrl("https://evil.example@creativecommons.org/licenses/by/4.0/").isEmpty(),"reject URL user info");
+        check(MusicSourcePolicy.licenseUrl("https://creativecommons.org/licenses/by/99.0").isEmpty(),"reject unrecognized license");
+        check(MusicSourcePolicy.titleEvidence("Orbit",MusicSourcePolicy.fileTitle("album/01 - Orbit.flac"),"Asha Rao","ASHA RAO")==2,"track filename and artist");
+        check(MusicSourcePolicy.titleEvidence("Orbit","Orbit","Asha Rao","")==1,"unknown artist review");
+        check(MusicSourcePolicy.titleEvidence("Orbit","Orbit (Live)","Asha Rao","Asha Rao")==0,"different version");
+        check(MusicSourcePolicy.titleEvidence("Orbit","Unrelated","Asha Rao","Asha Rao")==0,"album item not track");
+        check(MusicSourcePolicy.titleEvidence("Orbit","Orbit","Asha Rao","Other")==0,"different artist");
+        check(MusicSourcePolicy.titleEvidence("हरे कृष्ण","हरे कृष्ण","कलाकार","कलाकार")==2,"Unicode source");
+        try {
+            java.io.File f=java.io.File.createTempFile("vd-test",".flac");
+            try {
+                try(java.io.DataOutputStream out=new java.io.DataOutputStream(new java.io.FileOutputStream(f))){
+                    out.writeInt(0x664c6143);out.writeInt(0x80000022);out.write(new byte[10]);
+                    out.writeLong((96000L<<44)|(1L<<41)|(23L<<36)|12345L);out.write(new byte[16]);
+                }
+                String q=MusicSourcePolicy.describeFile(f,"flac");
+                check(q.contains("24-bit")&&q.contains("96 kHz")&&q.contains("2 ch"),"FLAC STREAMINFO properties");
+                try(java.io.DataOutputStream out=new java.io.DataOutputStream(new java.io.FileOutputStream(f))){out.writeInt(0);}
+                check(MusicSourcePolicy.describeFile(f,"flac").contains("unavailable"),"truncated FLAC");
+            }finally{f.delete();}
+        }catch(java.io.IOException e){throw new AssertionError(e);}
         System.out.println("PASS: "+checks+" deterministic assertions; no commercial accuracy claim");
     }
 }
