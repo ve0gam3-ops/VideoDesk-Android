@@ -1,0 +1,45 @@
+name: Video Desk licensed real-music validation
+on:
+  push:
+    branches: [vd-1.7-validation]
+    paths: ['validation/**', '.github/workflows/real-music-validation.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  validate:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: MTG/mtg-jamendo-dataset
+          ref: cafd8e20c265ed84f1e61f1c875327971f43a62f
+          path: .vd-mtg
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Check full fingerprint tools
+        run: |
+          set -euo pipefail
+          if ! command -v ffmpeg >/dev/null || ! ffmpeg -hide_banner -muxers 2>/dev/null | grep -F chromaprint; then
+            sudo apt-get update
+            sudo apt-get install -y ffmpeg
+          fi
+          ffmpeg -hide_banner -muxers 2>/dev/null | grep -F chromaprint
+          python3 -m py_compile validation/jamendo_holdout.py
+      - name: Validate one licensed dataset partition
+        run: |
+          mkdir -p validation-output
+          python3 validation/jamendo_holdout.py --metadata .vd-mtg --out validation-output/jamendo-report.json
+      - name: Upload report only (never audio files)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: VideoDesk-real-music-validation-report
+          path: validation-output/jamendo-report.json
+          if-no-files-found: warn
+          retention-days: 7
