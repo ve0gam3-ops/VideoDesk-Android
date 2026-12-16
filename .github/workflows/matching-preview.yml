@@ -1,7 +1,7 @@
 name: Validate Video Desk 1.7 preview
 on:
   push:
-    branches: [vd-1.7-matching-preview]
+    branches: [vd-1.7-matching-preview, vd-1.7-native-staging]
   workflow_dispatch:
 permissions:
   contents: read
