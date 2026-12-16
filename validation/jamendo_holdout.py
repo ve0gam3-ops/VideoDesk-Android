@@ -4,8 +4,9 @@ import argparse,csv,hashlib,itertools,json,math,pathlib,random,re,subprocess,tar
 ROOT=pathlib.Path(__file__).resolve().parents[1]
 DATASET_COMMIT="cafd8e20c265ed84f1e61f1c875327971f43a62f"
 BASE="https://cdn.freesound.org/mtg-jamendo/autotagging_moodtheme"
-SEED=784319
-PART="00"
+SEED=784320
+PART="01"
+TARGET=1000
 def run(*args,**kwargs):
     return subprocess.run([str(x) for x in args],check=True,timeout=kwargs.pop("timeout",180),**kwargs)
 def sha(p):
@@ -89,7 +90,7 @@ def finite(s):
     x=float(s)
     return x if math.isfinite(x) else None
 def main(meta,out):
-    report={"status":"started","dataset":"MTG-Jamendo","dataset_source":"https://github.com/MTG/mtg-jamendo-dataset","dataset_commit":DATASET_COMMIT,"dataset_metadata_license":"CC BY-NC-SA 4.0","part":PART,"target_comparisons":500,"seed":SEED,"archives":{},"tracks":[],"errors":[],"pairs":[],"limitations":["Two dataset encodings are derived from the same recording, not independent masters.","Different dataset track IDs and artist credits are provisional negative labels, not manually verified commercial ground truth.","Pairs reuse tracks and are statistically correlated; no population precision guarantee.","Only CC BY/CC BY-SA tracks selected, no audio redistributed."]}
+    report={"status":"started","dataset":"MTG-Jamendo","dataset_source":"https://github.com/MTG/mtg-jamendo-dataset","dataset_commit":DATASET_COMMIT,"dataset_metadata_license":"CC BY-NC-SA 4.0","part":PART,"target_comparisons":TARGET,"seed":SEED,"archives":{},"tracks":[],"errors":[],"pairs":[],"limitations":["Two dataset encodings are derived from the same recording, not independent masters.","Different dataset track IDs and artist credits are provisional negative labels, not manually verified commercial ground truth.","Pairs reuse tracks and are statistically correlated; no population precision guarantee.","Only CC BY/CC BY-SA tracks selected, no audio redistributed."]}
     save(report,out)
     try:
         commit=run("git","-C",meta,"rev-parse","HEAD",capture_output=True,text=True).stdout.strip()
@@ -127,7 +128,10 @@ def main(meta,out):
                     tid,artist,duration=tags[name]
                     if artist in artists:continue
                     artists.add(artist);selected.append(name)
-                    if len(selected)>=100:break
+                    if len(selected)>=300:break
+                # Fill remaining slots with distinct recordings; never pair the same artist as a negative.
+                picked=set(selected)
+                selected.extend([n for n in eligible if n not in picked][:300-len(selected)])
                 report["selected_tracks"]=len(selected)
                 save(report,out)
                 ready=[]
@@ -150,13 +154,15 @@ def main(meta,out):
                 # Distinct track IDs, artists and titles; durations within comparator gate.
                 candidates=[]
                 for a,b in itertools.combinations(ready,2):
+                    if a["artist_id"]==b["artist_id"]:continue
                     ta=metadata[a["track_id"]]["TRACK_NAME"].strip().casefold()
                     tb=metadata[b["track_id"]]["TRACK_NAME"].strip().casefold()
                     if not ta or not tb or ta==tb:continue
                     d=abs(a["high_duration_ms"]-b["high_duration_ms"])
-                    if d<=min(3000,min(a["high_duration_ms"],b["high_duration_ms"])*.02):
+                    if d<=max(3000,min(a["high_duration_ms"],b["high_duration_ms"])*.02):
                         candidates.append((a,b))
                 rng.shuffle(candidates)
+                candidates.sort(key=lambda pair:abs(pair[0]["high_duration_ms"]-pair[1]["high_duration_ms"]))
                 disjoint=[];remaining=[];used=set()
                 for a,b in candidates:
                     ids={a["track_id"],b["track_id"]}
@@ -164,7 +170,7 @@ def main(meta,out):
                     else:remaining.append((a,b))
                 report["disjoint_negative_pairs"]=len(disjoint)
                 plan=[(a,a,"high","low",True,"dataset_cross_encoding") for a in ready]
-                plan.extend((a,b,"high","high",False,"duration_matched_distinct_track") for a,b in (disjoint+remaining)[:max(0,500-len(plan))])
+                plan.extend((a,b,"high","high",False,"duration_matched_distinct_track") for a,b in (disjoint+remaining)[:max(0,TARGET-len(plan))])
                 report["planned_actual"]=len(plan)
                 classes=work/"classes";classes.mkdir()
                 src=ROOT/"app/src/main/java/com/videodesk/android"
@@ -178,13 +184,13 @@ def main(meta,out):
                     report["pairs"].append({"a":a["track_id"],"b":b["track_id"],"category":category,"expected_similar":expected,"verdict":verdict,"bit_error":finite(err),"coverage":finite(cov),"compared_words":int(words),"worst_window_error":finite(worst),"auto_download":auto=="true"})
                 pairs=report["pairs"];pos=[x for x in pairs if x["expected_similar"]];neg=[x for x in pairs if not x["expected_similar"]]
                 tp=sum(x["verdict"]=="SIMILAR_AUDIO" for x in pos);fa=sum(x["verdict"]=="SIMILAR_AUDIO" for x in neg)
-                report["summary"]={"distinct_artists":len(ready),"distinct_recordings":len(ready),"comparisons":len(pairs),"positive_cross_encoding":len(pos),"positive_detected":tp,"negative_duration_matched":len(neg),"negative_fingerprint_compared":sum(x["compared_words"]>0 for x in neg),"negative_rejected":sum(x["verdict"]=="DIFFERENT_AUDIO" for x in neg),"false_accepts":fa,"inconclusive":sum(x["verdict"]=="INCONCLUSIVE" for x in pairs),"observed_precision":tp/(tp+fa) if tp+fa else None,"positive_detection":tp/len(pos) if pos else None,"automatic_downloads":sum(x["auto_download"] for x in pairs)}
-                report["status"]="completed" if len(pairs)==500 else "partial"
+                report["summary"]={"distinct_artists":len({a["artist_id"] for a in ready}),"distinct_recordings":len(ready),"comparisons":len(pairs),"positive_cross_encoding":len(pos),"positive_detected":tp,"negative_duration_matched":len(neg),"negative_fingerprint_compared":sum(x["compared_words"]>0 for x in neg),"negative_rejected":sum(x["verdict"]=="DIFFERENT_AUDIO" for x in neg),"false_accepts":fa,"inconclusive":sum(x["verdict"]=="INCONCLUSIVE" for x in pairs),"observed_precision":tp/(tp+fa) if tp+fa else None,"positive_detection":tp/len(pos) if pos else None,"automatic_downloads":sum(x["auto_download"] for x in pairs)}
+                report["status"]="completed" if len(pairs)==TARGET else "partial"
     except Exception as e:
         report["status"]="blocked_or_error";report["errors"].append(str(e)[:600])
     finally:
         save(report,out);print(json.dumps({"status":report["status"],"summary":report.get("summary"),"errors":report["errors"]},indent=2))
-    return 0 if report["status"]=="completed" and not report["summary"]["false_accepts"] and not report["summary"]["automatic_downloads"] else 2
+    return 0 if report["status"]=="completed" and tp==len(pos) and len(pos)>0 and report["summary"]["negative_fingerprint_compared"]==len(neg) and not report["summary"]["false_accepts"] and not report["summary"]["automatic_downloads"] else 2
 if __name__=="__main__":
     p=argparse.ArgumentParser();p.add_argument("--metadata",type=pathlib.Path,required=True);p.add_argument("--out",type=pathlib.Path,required=True)
     a=p.parse_args();sys.exit(main(a.metadata,a.out))
