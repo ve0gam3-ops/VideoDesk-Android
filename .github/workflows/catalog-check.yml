@@ -1,0 +1,32 @@
+name: Verify public catalogue metadata
+on:
+  push:
+    branches: [vd-2.0-music-preview]
+    paths: ['.github/workflows/catalog-check.yml']
+permissions: {}
+jobs:
+  catalogue:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import urllib.request as u,json,concurrent.futures as c
+          def check(x):
+              try:
+                  r=u.urlopen(x,timeout=15)
+                  j=json.loads(r.read(2000000))
+                  print('Schema',x,list(j)[:12] if isinstance(j,dict) else len(j))
+                  def scan(z):
+                      if isinstance(z,dict):
+                          if "name" in z:print("Entry",str(z["name"])[:50],list(z)[:10])
+                          for v in z.values():scan(v)
+                      elif isinstance(z,list):
+                          for v in z:scan(v)
+                  if 'soundbound.app' in x:scan(j)
+              except Exception as e:print("Unavailable",x,str(e)[:80])
+          with c.ThreadPoolExecutor(6) as pool:list(pool.map(check,[
+              "https://soundbound.app/sources/private-extensions.json","https://soundbound.app/sources/extensions.json",
+              "https://api.deezer.com/search?q=SPECIALZ","https://www.jiosaavn.com/api.php?__call=search.getResults&q=SPECIALZ&_format=json&_marker=0&api_version=4&ctx=web6dot0",
+              "https://gaana.com/apiv2/search/songs?keyword=SPECIALZ",
+              "https://api.audius.co/v1/tracks/search?query=anime&limit=5&app_name=VideoDesk"]))
+          PY
