@@ -1,0 +1,20 @@
+name: Commons network diagnostic
+on:
+  push:
+    branches: [vd-2.0-music-preview]
+    paths: ['.github/workflows/commons-check.yml']
+permissions:
+  contents: read
+jobs:
+  diagnostic:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Public Commons media response
+        run: |
+          for file in 'c/c8/Example.ogg' '9/9f/Johann_Sebastian_Bach_-_Praeludium_A_minor.ogg' '5/51/Finale_Tchaikovsky_Symphony_No_4.ogg'; do
+            curl --max-time 20 -sS -A 'VideoDesk/2.1 (https://github.com/ve0gam3-ops/VideoDesk-Android)' -r 0-1000 "https://upload.wikimedia.org/wikipedia/commons/$file" -o /tmp/sample -D /tmp/headers
+            grep -Ei '^HTTP|^content-type:|^retry-after:|^content-length:' /tmp/headers
+            if grep -qi 'text/' /tmp/headers; then head -c 400 /tmp/sample; fi
+            if grep -q '429' /tmp/headers; then break; fi
+            sleep 2
+          done
