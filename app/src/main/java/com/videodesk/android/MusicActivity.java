@@ -24,6 +24,7 @@ public final class MusicActivity extends Activity {
     private LinearLayout header,bar;
     private TextView heading;
     private Button[] nav=new Button[3];
+    private ProgressBar progressLine;
     private Button bigPlay,bigHeart,badge;
     private ImageView art;
     private Runnable sleep;
@@ -55,7 +56,7 @@ public final class MusicActivity extends Activity {
         LinearLayout r=box(true);r.setBackground(shade(panel));r.setPadding(dp(8),dp(10),dp(8),dp(10));
         flex(r,text(name,17,ink));Switch sw=new Switch(this);sw.setContentDescription(name);
         sw.setChecked(prefs.getBoolean(key,initial));
-        sw.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{accent,0x554f5562}));
+        sw.setTrackDrawable(border(accent,0));GradientDrawable knob=border(bg,0);knob.setSize(dp(24),dp(24));sw.setThumbDrawable(new android.graphics.drawable.InsetDrawable(knob,dp(3)));sw.setSwitchMinWidth(dp(54));sw.setSplitTrack(false);sw.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{accent,0x554f5562}));
         sw.setThumbTintList(android.content.res.ColorStateList.valueOf(bg));sw.setMinHeight(dp(42));
         sw.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean(key,on).apply();refresh.run();});
         r.addView(sw);r.setOnClickListener(v->sw.toggle());body.addView(r);
@@ -171,7 +172,7 @@ public final class MusicActivity extends Activity {
     }
     private void full(){
         MediaItem m=item();if(m==null){note("Choose a song to play.");return;}
-        int side=Math.max(dp(145),Math.min(getResources().getDisplayMetrics().widthPixels*81/100,getResources().getDisplayMetrics().heightPixels-dp(435)));
+        int side=Math.max(dp(145),Math.min(getResources().getDisplayMetrics().widthPixels*81/100,getResources().getDisplayMetrics().heightPixels-dp(405)));
         art=new ImageView(this);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setBackground(shade(panel));art.setClipToOutline(true);
         art.setImageDrawable(cover.getDrawable());art.setOnClickListener(v->show(3));
         LinearLayout.LayoutParams square=new LinearLayout.LayoutParams(side,side);square.gravity=Gravity.CENTER_HORIZONTAL;body.addView(art,square);
@@ -187,7 +188,7 @@ public final class MusicActivity extends Activity {
         ((ViewGroup)bar.getParent()).removeView(bar);body.addView(bar);
         bigPlay=action("Play or pause","▶",()->play.performClick());bigPlay.setBackground(border(0,accent));bigPlay.setMinHeight(dp(66));bigPlay.setMinimumHeight(dp(66));
         row(body,action("Repeat","↻",()->{player.setRepeatMode((player.getRepeatMode()+1)%3);say(new String[]{"Repeat off","Repeat one","Repeat all"}[player.getRepeatMode()]);}),
-            action("Previous","◀Ⅰ",()->player.seekToPrevious()),bigPlay,action("Next","Ⅰ▶",()->player.seekToNextMediaItem()),
+            action("Previous","Ⅰ◀",()->player.seekToPrevious()),bigPlay,action("Next","▶Ⅰ",()->player.seekToNextMediaItem()),
             action("Shuffle","⤨",()->{player.setShuffleModeEnabled(!player.getShuffleModeEnabled());say(player.getShuffleModeEnabled()?"Shuffle on":"Shuffle off");}));
         LinearLayout foot=box(true);foot.setPadding(0,dp(22),0,dp(8));
         foot.addView(action("Queue","☷",()->show(2)));Button lib=button("Go to library",()->show(0));lib.setBackground(border(0,blue));flex(foot,lib);
@@ -251,7 +252,7 @@ public final class MusicActivity extends Activity {
     private TextView text(String s,int size,int color){
         TextView t=new TextView(this);t.setText(s);t.setTextSize(size);t.setTextColor(color);
         t.setPadding(dp(6),dp(5),dp(6),dp(5));
-        t.setTypeface(face,size>=18?Typeface.BOLD:Typeface.NORMAL);
+        t.setTypeface(face);if(size>=18)t.getPaint().setFakeBoldText(true);
         return t;
     }
     private Button button(String label,Runnable action){
@@ -277,7 +278,7 @@ public final class MusicActivity extends Activity {
     @Override public void onCreate(Bundle saved){
         super.onCreate(saved);
         prefs=getSharedPreferences("music_v2",MODE_PRIVATE);
-        try{face=Typeface.createFromAsset(getAssets(),"Montserrat.ttf");script=Typeface.createFromAsset(getAssets(),"Caveat.ttf");}
+        try{face=new Typeface.Builder(getAssets(),"Montserrat.ttf").setFontVariationSettings("'wght' 500").setWeight(500).build();script=Typeface.createFromAsset(getAssets(),"Caveat.ttf");}
         catch(Exception e){face=Typeface.DEFAULT;script=Typeface.create("cursive",Typeface.NORMAL);}
         if(saved!=null){pending=saved.getString("pending","");query=saved.getString("query","");}
         else query=str(getIntent().getStringExtra("spotify"));
@@ -292,14 +293,14 @@ public final class MusicActivity extends Activity {
             return w;
         });
         header=box(true);header.addView(action("Back","←",this::onBackPressed));
-        heading=text("",38,ink);heading.setTypeface(script,Typeface.BOLD);flex(header,heading);
+        heading=text("",42,ink);heading.setTypeface(script,Typeface.BOLD);flex(header,heading);
         header.addView(action("Search","⌕",()->show(1)));root.addView(header);
         tabs=box(true);
         nav[0]=action("Home","⌂",()->show(4));nav[1]=action("Now playing","♫",()->screen(6));nav[2]=action("Settings","⚙",()->show(5));
         for(Button n:nav){LinearLayout slot=box(true);slot.setGravity(Gravity.CENTER);slot.addView(n,new LinearLayout.LayoutParams(dp(60),dp(40)));flex(tabs,slot);}
         scroll=new ScrollView(this);body=box(false);body.setPadding(0,dp(8),0,dp(16));scroll.addView(body);
         root.addView(scroll,new LinearLayout.LayoutParams(-1,0,1));
-        card=box(false);card.setPadding(dp(10),dp(6),dp(10),dp(6));card.setBackground(shade(panel));
+        card=box(false);card.setPadding(dp(2),0,dp(2),0);card.setBackgroundColor(bg);
         card.setVisibility(View.GONE);root.addView(card);
         LinearLayout now=box(true);LinearLayout names=box(false);
         cover=new ImageView(this);cover.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -310,7 +311,7 @@ public final class MusicActivity extends Activity {
         title=text("",18,ink);credit=text("",13,muted);
         for(TextView t:new TextView[]{title,credit}){t.setSingleLine();t.setEllipsize(android.text.TextUtils.TruncateAt.END);names.addView(t);}
         names.setOnClickListener(v->screen(6));flex(now,names);
-        now.addView(heart);card.addView(now);
+        heart.setBackgroundColor(0);now.addView(heart);card.addView(now);
         bar=box(true);seek=new SeekBar(this);seek.setMax(10000);
         seek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff5895ff));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
@@ -323,11 +324,14 @@ public final class MusicActivity extends Activity {
                 dragging=false;
             }
         });
-        flex(bar,seek);time=text("",12,muted);bar.addView(time);card.addView(bar);
+        flex(bar,seek);time=text("",12,muted);seek.setThumbTintList(android.content.res.ColorStateList.valueOf(blue));bar.addView(time);card.addView(bar);
         play=button("Play",()->{if(!ready())return;if(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED)player.pause();
             else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.prepare();player.play();}});
-        play.setBackground(shade(blue));play.setTextColor(Color.WHITE);
-        now.addView(play);root.addView(tabs);
+        play.setBackgroundColor(0);play.setTextColor(Color.WHITE);
+        now.addView(play);bar.setVisibility(View.GONE);
+        progressLine=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progressLine.setMax(10000);
+        progressLine.setProgressTintList(android.content.res.ColorStateList.valueOf(blue));card.addView(progressLine,new LinearLayout.LayoutParams(-1,dp(3)));
+        root.addView(tabs);
         setContentView(root);root.requestApplyInsets();
         show(saved==null?(query.isEmpty()?4:1):saved.getInt("page",0));
         future=new MediaController.Builder(this,new SessionToken(this,new ComponentName(this,MusicService.class))).buildAsync();
@@ -371,6 +375,7 @@ public final class MusicActivity extends Activity {
         if(!dragging){
             seek.setEnabled(duration>0&&player.isCurrentMediaItemSeekable());
             seek.setProgress(duration>0?(int)(pos*10000/duration):0);
+            progressLine.setProgress(seek.getProgress());
             time.setText(SongRules.clock(pos)+" / "+SongRules.clock(duration));
         }
         play.setText(player.getPlaybackState()==Player.STATE_BUFFERING?"Loading…":player.getPlaybackState()==Player.STATE_ENDED?"Replay":player.getPlayWhenReady()?"Pause":"Play");
@@ -400,13 +405,25 @@ public final class MusicActivity extends Activity {
             }catch(Exception ignored){}
         });
     }
+    private Bitmap sleeve;
+    private Bitmap fallback(){
+        if(sleeve!=null)return sleeve;
+        sleeve=Bitmap.createBitmap(640,640,Bitmap.Config.ARGB_8888);Canvas c=new Canvas(sleeve);
+        Paint p=new Paint(Paint.ANTI_ALIAS_FLAG);
+        p.setShader(new LinearGradient(0,0,640,640,new int[]{0xff5e9fff,0xff163d92,0xff07112a},null,Shader.TileMode.CLAMP));
+        c.drawPaint(p);p.setShader(new SweepGradient(320,320,new int[]{0xff060916,0xff263456,0xff090a17,0xff090c18,0xff2e4165,0xff070916,0xff060916},null));
+        c.drawCircle(320,320,268,p);p.setShader(null);p.setStyle(Paint.Style.STROKE);p.setStrokeWidth(1);p.setColor(0x38a1ccff);
+        for(int i=113;i<267;i+=5)c.drawCircle(320,320,i,p);
+        p.setStyle(Paint.Style.FILL);p.setColor(0xff73acff);c.drawCircle(320,320,99,p);
+        p.setColor(0xff0a1432);c.drawCircle(320,320,15,p);return sleeve;
+    }
     private void bindCover(String id){
         cover.setTag(null);
         String url=prefs.getString("art:"+id,"");
-        if(!url.isEmpty()){cover.setImageResource(R.drawable.chibi_wink);artwork(cover,url.replace("100x100bb","600x600bb"));return;}
+        if(!url.isEmpty()){cover.setImageBitmap(fallback());artwork(cover,url.replace("100x100bb","600x600bb"));return;}
         Bitmap cached=covers.get(id);
         if(cached!=null){cover.setImageBitmap(cached);return;}
-        cover.setImageResource(R.drawable.chibi_wink);
+        cover.setImageBitmap(fallback());
         if(!id.startsWith("content://")||io.isShutdown())return;
         io.execute(()->{
             try{
@@ -454,6 +471,7 @@ public final class MusicActivity extends Activity {
     private void show(int index){
         cancelSelection();epoch++;page=index;body.removeAllViews();scroll.scrollTo(0,0);
         verses=null;highlight=-1;lines=Collections.emptyList();
+        bar.setVisibility(index==6?View.VISIBLE:View.GONE);progressLine.setVisibility(index==6?View.GONE:View.VISIBLE);
         heading.setText(sections[index]);header.setVisibility(index==6?View.GONE:View.VISIBLE);
         header.getChildAt(2).setVisibility(index==1?View.GONE:View.VISIBLE);
         card.setVisibility(item()==null||index==6?View.GONE:View.VISIBLE);
@@ -537,7 +555,7 @@ public final class MusicActivity extends Activity {
     }
     private void tile(String name,String by,Runnable click,String action,Runnable extra){
         LinearLayout r=box(true);r.setBackground(shade(panel));r.setPadding(dp(5),dp(6),dp(5),dp(6));
-        LinearLayout desc=box(false);TextView n=text(name,16,ink);n.setMaxLines(3);n.setTypeface(face,Typeface.BOLD);
+        LinearLayout desc=box(false);TextView n=text(name,16,ink);n.setMaxLines(3);n.setTypeface(face);
         desc.addView(n);desc.addView(text(by,13,muted));flex(r,desc);
         desc.setOnClickListener(v->click.run());if(extra!=null)r.addView(button(action,extra));
         LinearLayout.LayoutParams lp=new LinearLayout.LayoutParams(-1,-2);lp.bottomMargin=dp(7);body.addView(r,lp);
@@ -687,7 +705,7 @@ public final class MusicActivity extends Activity {
     }
     private void search(){
         EditText field=input("Song, artist or track link",query);body.addView(field);
-        field.setTypeface(face);field.setHint("Search songs or paste a track link");
+        field.setTypeface(face);field.setTextColor(ink);field.setHint("Search songs or paste a track link");
         LinearLayout filters=box(true),categories=box(true);
         for(LinearLayout line:new LinearLayout[]{filters,categories}){
             HorizontalScrollView strip=new HorizontalScrollView(this);strip.setHorizontalScrollBarEnabled(false);strip.addView(line);body.addView(strip);
