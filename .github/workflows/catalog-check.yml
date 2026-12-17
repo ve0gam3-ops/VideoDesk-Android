@@ -14,7 +14,13 @@ jobs:
           def check(x):
               try:
                   r=u.urlopen(x,timeout=15)
-                  j=json.loads(r.read(2000000))
+                  raw=r.read(4000000)
+                  if b"<html" in raw[:2000]:
+                      print("Page",x,len(raw),b"__NEXT_DATA__" in raw,raw.count(b"/song/"),raw.count(b"King Gnu"))
+                      return
+                  j=json.loads(raw)
+                  if "saavn" in x and j.get("results"):
+                      o=j["results"][0];print("Fields",list(o),list(o.get("more_info",{})),o.get("perma_url"),o.get("more_info",{}).get("vlink"))
                   print('Schema',x,list(j)[:12] if isinstance(j,dict) else len(j))
                   def scan(z):
                       if isinstance(z,dict):
@@ -22,10 +28,10 @@ jobs:
                           for v in z.values():scan(v)
                       elif isinstance(z,list):
                           for v in z:scan(v)
-                  if 'soundbound.app' in x:scan(j)
+                  if "soundbound" in x:scan(j)
               except Exception as e:print("Unavailable",x,str(e)[:80])
           with c.ThreadPoolExecutor(6) as pool:list(pool.map(check,[
-              "https://soundbound.app/sources/private-extensions.json","https://soundbound.app/sources/extensions.json",
+              "https://gitlab.com/shabinder/soundbound/-/raw/main/Experimental-Sources/private-extensions.json","https://gaana.com/search/SPECIALZ","https://gaana.com/search/songs/SPECIALZ","https://gaana.com/apiv2/search/topresult?keyword=SPECIALZ","https://api.audius.co/v1/tracks/search?query=anime",
               "https://api.deezer.com/search?q=SPECIALZ","https://www.jiosaavn.com/api.php?__call=search.getResults&q=SPECIALZ&_format=json&_marker=0&api_version=4&ctx=web6dot0",
               "https://gaana.com/apiv2/search/songs?keyword=SPECIALZ",
               "https://api.audius.co/v1/tracks/search?query=anime&limit=5&app_name=VideoDesk"]))
