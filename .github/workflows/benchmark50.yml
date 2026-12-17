@@ -1,0 +1,33 @@
+name: Fifty-track catalogue and studio benchmark
+on:
+  push:
+    branches: [vd-2.0-music-preview]
+    paths: ['.github/workflows/benchmark50.yml','validation/probe50.py']
+permissions:
+  contents: read
+jobs:
+  benchmark:
+    runs-on: ubuntu-latest
+    timeout-minutes: 22
+    steps:
+      - uses: actions/checkout@v4
+      - name: Stage pinned yt-dlp engine
+        run: |
+          set -euo pipefail
+          ENGINE_VERSION=2026.12.06
+          BASE="https://github.com/yt-dlp/yt-dlp/releases/download/$ENGINE_VERSION"
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 "$BASE/yt-dlp" -o "$TMP/yt-dlp"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 "$BASE/SHA2-256SUMS" -o "$TMP/SHA2-256SUMS"
+          (cd "$TMP" && awk '$2 == "yt-dlp" || $2 == "*yt-dlp" { print; n++ } END { if(n != 1) exit 1 }' SHA2-256SUMS > engine.sum && sha256sum --check engine.sum)
+          mkdir -p app/src/main/assets
+          cp "$TMP/yt-dlp" app/src/main/assets/vd-yt-dlp
+      - name: Run fifty catalogue and candidate checks
+        run: |
+          javac -d /tmp/ranks app/src/main/java/com/videodesk/android/AudioRank.java validation/Probe.java
+          python3 validation/probe50.py
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SongBench
+          path: songs.csv
