@@ -1,0 +1,83 @@
+name: Seven additional Commons samples for 2.1.0
+on:
+  push:
+    branches: [vd-2.0-music-preview]
+    paths: ['.github/workflows/supplement26.yml']
+permissions:
+  contents: read
+jobs:
+  playback:
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    steps:
+      - uses: actions/checkout@v4
+      - name: Include official ML Kit translation attribution
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fLsS https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip -o badges.zip
+          echo '1cf5975466881127a227d4c0510518a83542eacff57d0ac5240430263035ee1b  badges.zip' | sha256sum -c -
+          mkdir -p app/src/main/assets
+          BASEFONT=https://raw.githubusercontent.com/google/fonts/214da10a99e5a6d390cb7465c4bd217f4d3f41ce/ofl
+          for font in Montserrat Caveat; do
+            lower=$(echo "$font" | tr A-Z a-z)
+            curl --retry 3 -fsSL "$BASEFONT/$lower/$font%5Bwght%5D.ttf" -o "app/src/main/assets/$font.ttf"
+            curl --retry 3 -fsSL "$BASEFONT/$lower/OFL.txt" -o "app/src/main/assets/$font-OFL.txt"
+          done
+          unzip -p badges.zip png/white-regular@2x.png > app/src/main/assets/translation.png
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Prepare x86_64 debug build
+        run: |
+          set -euo pipefail
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
+          sed -i "s/abiFilters 'arm64-v8a'/abiFilters 'x86_64'/" app/build.gradle
+          mkdir -p app/src/androidTest/assets
+          cat > app/src/androidTest/assets/public50.txt <<'URLS'
+          https://upload.wikimedia.org/wikipedia/commons/7/75/Johann_Sebastian_Bach_-_BWV_997_-_Lute_Suite_No._2_in_C_minor_-_IV_Gigue_-_Double.ogg
+          https://upload.wikimedia.org/wikipedia/commons/9/9f/Johann_Sebastian_Bach_-_Praeludium_A_minor.ogg
+          https://upload.wikimedia.org/wikipedia/commons/9/90/Johann_Sebastian_Bach_-_English_Suite_No._3_in_G_minor_-_Gavotte_I_and_II.ogg
+          https://upload.wikimedia.org/wikipedia/commons/d/d4/JOHN_MICHEL_CELLO-BACH_AVE_MARIA.ogg
+          https://upload.wikimedia.org/wikipedia/commons/6/6c/JOHN_MICHEL_CELLO-J_S_BACH_CELLO_SUITE_1_in_G_Allemande.ogg
+          https://upload.wikimedia.org/wikipedia/commons/4/43/JOHN_MICHEL_CELLO-J_S_BACH_CELLO_SUITE_1_in_G_Prelude.ogg
+          https://upload.wikimedia.org/wikipedia/commons/3/3d/Johann_Sebastian_Bach_-_BWV_997_-_Lute_Suite_No._2_in_C_minor_-_4._Gigue_-_Double_-_Flute_and_Harpsichord.ogg
+          URLS
+          gradle assembleDebug assembleDebugAndroidTest --stacktrace
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: |
+            gradle connectedDebugAndroidTest --stacktrace
+            adb exec-out cat /sdcard/Pictures/VDTests/player.png > player.png
+            adb exec-out cat /sdcard/Pictures/VDTests/results.png > results.png
+            adb exec-out cat /sdcard/Pictures/VDTests/sources.png > sources.png
+            adb exec-out cat /sdcard/Download/audio50.csv > audio50.csv
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicScreens
+          path: |
+            *.png
+            audio50.csv
+      - name: Check actual startup results
+        run: |
+          python3 - <<'PY'
+          import csv,collections
+          rows=list(csv.reader(open('audio50.csv')))[1:]
+          counts=collections.Counter(row[1] for row in rows)
+          print("Media startup outcomes",counts)
+          assert counts["started"]==7 and len(set(r[0] for r in rows))==7, "See audio50.csv for incomplete or unavailable playback"
+          if counts["started"]<7: print("::warning::Some online samples failed, see audio50.csv")
+          PY
+      - name: Show test report
+        if: always()
+        run: find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 4000 {} \; || true
