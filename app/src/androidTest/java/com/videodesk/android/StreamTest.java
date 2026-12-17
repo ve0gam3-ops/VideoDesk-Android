@@ -17,10 +17,17 @@ public final class StreamTest {
     <T> T ui(Callable<T> fn)throws Exception {
         FutureTask<T> t=new FutureTask<>(fn);inst.runOnMainSync(t);return t.get();
     }
+    private String describe(androidx.media3.common.PlaybackException error){
+        for(Throwable t=error;t!=null;t=t.getCause()){
+            if(t instanceof androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)
+                return "HTTP "+((androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException)t).responseCode;
+        }
+        return error.getErrorCodeName();
+    }
     @Test public void checkOnlineStartup()throws Exception{
         ContentValues v=new ContentValues();v.put("_display_name","audio50.csv");v.put("mime_type","text/csv");
         Uri out=ctx.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI,v);
-        ExoPlayer p=ui(()->new ExoPlayer.Builder(ctx).build());
+        ExoPlayer p=ui(()->MusicService.playerBuilder(ctx).build());
         int count=0,played=0;
         try(BufferedReader in=new BufferedReader(new InputStreamReader(inst.getContext().getAssets().open("public50.txt")));
             PrintWriter writer=new PrintWriter(ctx.getContentResolver().openOutputStream(out))){
@@ -34,11 +41,12 @@ public final class StreamTest {
                 String status="timeout";
                 for(int k=0;k<80;k++){
                     Thread.sleep(100);
-                    String state=ui(()->p.getPlayerError()!=null?p.getPlayerError().getErrorCodeName():p.isPlaying()&&p.getCurrentPosition()>=300?"started":"");
+                    String state=ui(()->p.getPlayerError()!=null?describe(p.getPlayerError()):p.isPlaying()&&p.getCurrentPosition()>=300?"started":"");
                     if(!state.isEmpty()){status=state;break;}
                 }
                 if("started".equals(status))played++;
                 writer.println("\""+u.replace("\"","%22")+"\","+status+","+(android.os.SystemClock.elapsedRealtime()-start));writer.flush();
+                if(status.equals("HTTP 429"))break;
             }
         }finally{ui(()->{p.release();return true;});}
         System.out.println("Playback sample "+played+" of "+count);

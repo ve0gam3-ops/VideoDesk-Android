@@ -74,7 +74,7 @@ public class PlaybackTest {
         assertEquals(1,hits.size());assertEquals("https://api.audius.co/v1/tracks/abc0/stream?app_name=VideoDesk",hits.get(0).stream);
     }
     @Test public void liveCommonsPlayback()throws Exception{
-        androidx.media3.exoplayer.ExoPlayer remote=ui(()->new androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build());
+        androidx.media3.exoplayer.ExoPlayer remote=ui(()->MusicService.playerBuilder(ctx).build());
         try{
             String link=SongRules.commonsUrl("https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg");
             assertFalse(link.isEmpty());

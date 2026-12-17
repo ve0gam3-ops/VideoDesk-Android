@@ -8,9 +8,15 @@ import androidx.media3.session.*;
 
 public final class MusicService extends MediaSessionService {
     private MediaSession session;
+    static ExoPlayer.Builder playerBuilder(android.content.Context context){
+        androidx.media3.datasource.DefaultHttpDataSource.Factory http=new androidx.media3.datasource.DefaultHttpDataSource.Factory()
+            .setUserAgent("VideoDesk/2.1 (https://github.com/ve0gam3-ops/VideoDesk-Android)");
+        androidx.media3.datasource.DefaultDataSource.Factory sources=new androidx.media3.datasource.DefaultDataSource.Factory(context,http);
+        return new ExoPlayer.Builder(context).setMediaSourceFactory(new androidx.media3.exoplayer.source.DefaultMediaSourceFactory(sources));
+    }
     @Override public void onCreate(){
         super.onCreate();
-        ExoPlayer player=new ExoPlayer.Builder(this)
+        ExoPlayer player=playerBuilder(this)
             .setHandleAudioBecomingNoisy(true)
             .setAudioAttributes(AudioAttributes.DEFAULT,true).build();
         PendingIntent open=PendingIntent.getActivity(this,81,

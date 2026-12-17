@@ -59,6 +59,16 @@ jobs:
           path: |
             *.png
             audio50.csv
+      - name: Check actual startup results
+        run: |
+          python3 - <<'PY'
+          import csv,collections
+          rows=list(csv.reader(open('audio50.csv')))[1:]
+          counts=collections.Counter(row[1] for row in rows)
+          print("Media startup outcomes",counts)
+          assert counts["started"]>0 and len(set(r[0] for r in rows))==50, "See audio50.csv for incomplete or unavailable playback"
+          if counts["started"]<50: print("::warning::Some online samples failed, see audio50.csv")
+          PY
       - name: Show test report
         if: always()
         run: find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 4000 {} \; || true
