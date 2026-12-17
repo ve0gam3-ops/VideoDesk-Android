@@ -1,4 +1,4 @@
-name: Check public music search
+name: Check official player pages
 on:
   push:
     branches: [vd-2.0-music-preview]
@@ -9,16 +9,9 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - name: Inspect Wikimedia result structure
-        run: |
-          python3 - <<'PY'
-          from urllib.request import Request, urlopen
-          import json
-          for q in ['Beethoven%20filetype%3Aaudio','Beethoven%20filemime%3Aaudio','Beethoven%20ogg','Beethoven%20filetype%3Aaudio%20haswbstatement%3AP31']:
-              url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url%7Cmime&gsrsearch="+q
-              try:
-                  with urlopen(Request(url,headers={'User-Agent':'VideoDesk/2.0 (https://github.com/ve0gam3-ops/VideoDesk-Android)'}),timeout=12) as response:
-                      data=json.load(response)
-                  print('Result',q,str(data)[:650])
-              except Exception as e: print('Failure',e)
-          PY
+      - run: |
+          curl -fLsS 'https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip' -o badges.zip && sha256sum badges.zip && unzip -l badges.zip | head -40
+          for url in https://gaana.com/search/SPECIALZ https://www.jiosaavn.com/search/SPECIALZ https://open.spotify.com/embed/track/6pv2nnWVOXg6Vn6fJyeifT; do
+            curl -LsS --max-time 10 "$url" -o page -w 'Page %{http_code} %{url_effective}\n' || continue
+            grep -oE '<title[^>]*>[^<]+' page | cut -c1-100 || true
+          done
