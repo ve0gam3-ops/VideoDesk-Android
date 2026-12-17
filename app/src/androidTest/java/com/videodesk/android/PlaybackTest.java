@@ -98,6 +98,15 @@ public class PlaybackTest {
             waitFor(()->!player.isPlaying(),"Pause failed");
             tap("Play");
             waitFor(()->player.isPlaying(),"Resume failed");
+            tap("Search");
+            ui(()->{
+                ctx.getSharedPreferences("vd_options",0).edit().putString("history","[{\"name\":\"Yorushika - Studio.wav\",\"uri\":\""+uri+"\"}]").commit();
+                activity.recording("Studio","Yorushika",40000,"","");return true;
+            });
+            tap("Play");
+            waitFor(()->player.isPlaying()&&"Studio".contentEquals(player.getMediaMetadata().title)&&player.getCurrentPosition()<10000,"Search did not replace the previous track");
+            tap("Lyrics");tap("Verse");
+            waitFor(()->player.getCurrentPosition()>=12000,"Search lyric seek failed");
             tap("Queue");tap("‹  Back");
             long before=ui(()->player.getCurrentPosition());
             waitFor(()->player.isPlaying()&&player.getCurrentPosition()>before+1200,"Background playback failed");

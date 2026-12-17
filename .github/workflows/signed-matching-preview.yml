@@ -1,4 +1,4 @@
-name: Build signed Video Desk 2.0.1 test artifact
+name: Build signed Video Desk 2.0.2 test artifact
 on:
   push:
     branches: [vd-2.0-music-preview]
@@ -91,8 +91,8 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '19'
-          VD_VERSION_NAME: '2.0.1'
+          VD_VERSION_CODE: '20'
+          VD_VERSION_NAME: '2.0.2'
         run: |
           set -euo pipefail
           test -n "$KEY_B64"
@@ -116,11 +116,11 @@ jobs:
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='19' versionName='2.0.1'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='20' versionName='2.0.2'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: VideoDesk-2.0.1-signed-preview
+          name: VideoDesk-2.0.2-signed-preview
           path: |
             VideoDesk.apk
             VideoDesk.apk.sha256
@@ -134,12 +134,12 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VideoDesk-2.0.1-signed-preview
+          name: VideoDesk-2.0.2-signed-preview
       - name: Prepare signed upgrade
         run: |
           set -euo pipefail
           sha256sum -c VideoDesk.apk.sha256
-          curl -fsSL --retry 3 https://github.com/ve0gam3-ops/VideoDesk-Android/releases/download/v17/VideoDesk.apk -o prior.apk
+          curl -fsSL --retry 3 https://github.com/ve0gam3-ops/VideoDesk-Android/releases/download/v19/VideoDesk.apk -o prior.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs prior.apk | grep -F 'Signer #1 certificate SHA-256 digest: bb14827fc084ac447d32d6d723e6a4b58f56ae9f3b7f3b0f1cca587fbcad1682'
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
           sudo udevadm control --reload-rules
@@ -149,9 +149,9 @@ jobs:
           adb install prior.apk
           adb shell am start -W -n com.videodesk.android/.MainActivity
           sleep 4
-          adb shell dumpsys package com.videodesk.android | grep -F 'versionName=1.7.4'
-          adb install -r VideoDesk.apk
           adb shell dumpsys package com.videodesk.android | grep -F 'versionName=2.0.1'
+          adb install -r VideoDesk.apk
+          adb shell dumpsys package com.videodesk.android | grep -F 'versionName=2.0.2'
           adb shell am start -W -n com.videodesk.android/.MainActivity
           sleep 4
           adb shell pidof com.videodesk.android

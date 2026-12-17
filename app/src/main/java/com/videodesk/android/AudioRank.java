@@ -12,8 +12,18 @@ public final class AudioRank {
         return !words.isEmpty() && (" "+line+" ").contains(" "+words+" ");
     }
     private static final String[] variants={"cover","karaoke","instrumental","off vocal","offvocal","short","shorts","tv size","tv version","creditless","remix","sped up","slowed","nightcore","acoustic","live","reaction","tutorial","piano","amv","mad","vietsub","engsub","カラオケ","弾いてみた","弾いてみました","歌ってみた","カバー"};
+    public static String alias(String title,String artist,long ms){
+        if(!within(238398,ms)||!same(artist,"Yorushika")&&!same(artist,"ヨルシカ"))return null;
+        String jp="雲を抜け風下へ私だけ",en="Beyond the Clouds, Only Me Downwind";
+        return same(title,jp)?en:same(title,en)?jp:null;
+    }
     public static int score(String title,String artist,long ms,String name,String channel,int seconds){
         String t=clean(title), a=clean(artist), n=clean(name), c=clean(channel);
+        if(a.equals("yorushika")||a.equals("ヨルシカ")){
+            if(c.equals(clean("ヨルシカ / n-buna Official"))||c.equals("ヨルシカ topic")||c.equals("yorushika topic"))c=a+" topic";
+            String alt=alias(title,artist,ms);
+            if(alt!=null&&n.equals(clean(alt)))t=n;
+        }
         if(!contains(n,t))return -100;
         boolean version=false;
         for(String v:variants){

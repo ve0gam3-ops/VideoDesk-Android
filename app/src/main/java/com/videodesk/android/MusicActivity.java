@@ -154,7 +154,7 @@ public final class MusicActivity extends Activity {
     @Override protected void onStart(){super.onStart();main.post(ticker);}
     @Override protected void onStop(){main.removeCallbacks(ticker);super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("pending",pending);b.putString("query",query);b.putInt("page",page);}
-    @Override protected void onDestroy(){if(translator!=null)translator.close();epoch++;main.removeCallbacksAndMessages(null);io.shutdownNow();if(future!=null)MediaController.releaseFuture(future);super.onDestroy();}
+    @Override protected void onDestroy(){cancelSelection();if(translator!=null)translator.close();epoch++;main.removeCallbacksAndMessages(null);io.shutdownNow();if(future!=null)MediaController.releaseFuture(future);super.onDestroy();}
     private void refresh(){
         MediaItem m=item();card.setVisibility(m==null?View.GONE:View.VISIBLE);
         String id=m==null?"":m.mediaId;
@@ -224,7 +224,7 @@ public final class MusicActivity extends Activity {
         info("Playback details",s);
     }
     private void show(int index){
-        epoch++;page=index;body.removeAllViews();scroll.scrollTo(0,0);
+        cancelSelection();epoch++;page=index;body.removeAllViews();scroll.scrollTo(0,0);
         verses=null;highlight=-1;lines=Collections.emptyList();
         for(int i=0;i<sections.length;i++){
             Button t=(Button)tabs.getChildAt(i);
@@ -315,7 +315,10 @@ public final class MusicActivity extends Activity {
         if(likedOnly){
             for(Map.Entry<String,?> e:prefs.getAll().entrySet())if(e.getKey().startsWith("liked:")){
                 String id=e.getKey().substring(6);
-                if(!id.startsWith("content://")&&!id.startsWith("https://upload.wikimedia.org/wikipedia/commons/"))continue;
+                if(id.startsWith("file:")){
+                    String path=Uri.parse(id).getPath();
+                    if(path==null||!path.startsWith(getCacheDir().getAbsolutePath()+"/track-")||path.contains("..")||!new File(path).isFile())continue;
+                }else if(!id.startsWith("content://")&&!id.startsWith("https://upload.wikimedia.org/wikipedia/commons/"))continue;
                 try{
                     JSONObject data=new JSONObject((String)e.getValue());
                     songs.add(song(id,data.getString("title"),data.optString("artist"),data.getString("source")));
@@ -368,10 +371,68 @@ public final class MusicActivity extends Activity {
         if(ready())player.pause();
         startActivity(new Intent(this,ListeningActivity.class).putExtra("term",term).putExtra("link",link).putExtra("choice",choice));
     }
-    private void routes(String term,String link){
-        row(body,button("Spotify",()->listen(term,link,"Spotify")),
-            button("JioSaavn",()->listen(term,link,"JioSaavn")),button("Gaana",()->listen(term,link,"Gaana")));
-        row(body,button("Listen with preferred service",()->listen(term,link,"")));
+    private NativeMusic selection;
+    private AlertDialog progress;
+    private void cancelSelection(){
+        if(selection!=null)selection.cancel();
+        selection=null;
+        if(progress!=null)progress.dismiss();
+        progress=null;
+    }
+    void recording(String name,String artist,long ms,String code,String link){
+        Runnable playNow=()->resolve(new NativeMusic(name,artist,ms,code),false);
+        tile(name,artist+"  ·  "+SongRules.clock(ms>0?ms:-1)+"  ·  Tap to play",playNow,"Play",playNow);
+        row(body,button("More options",()->new AlertDialog.Builder(this).setTitle(name)
+            .setItems(new String[]{"Open original listing","Spotify","JioSaavn","Gaana","Review audio & download","Preferred service"},(d,i)->{
+                if(i==0)open(link);
+                else if(i==4)match(name,artist,ms,code);
+                else listen(name+" "+artist,link.startsWith("https://open.spotify.com/")&&i==1?link:"",i==5?"":Listening.SERVICES[i-1]);
+            }).show()));
+    }
+    private void resolve(NativeMusic pick,boolean online){
+        if(!ready()){say("Player connecting. Try again shortly.");return;}
+        cancelSelection();selection=pick;
+        List<MediaItem> files=collection();
+        progress=new AlertDialog.Builder(this).setTitle(pick.title)
+            .setMessage(online?"Finding and checking YouTube audio…":"Checking your music…")
+            .setNegativeButton("Cancel",(d,i)->cancelSelection()).setOnCancelListener(d->cancelSelection()).show();
+        io.execute(()->{
+            String result=null;boolean failure=false;
+            try{
+                if(online)result=pick.fetch(getApplicationContext());
+                else{
+                    result=pick.local(getApplicationContext(),files);
+                    if(result==null)result=pick.cached(getApplicationContext());
+                }
+            }catch(Exception e){failure=true;}
+            String uri=result;boolean failed=failure;
+            main.post(()->{
+                if(selection!=pick||isDestroyed()||isFinishing())return;
+                progress.dismiss();progress=null;selection=null;
+                if(uri!=null){
+                    MediaItem track=song(uri,pick.title,pick.artist,uri.startsWith("content:")?"On device":"YouTube · cached audio");
+                    start(Collections.singletonList(track),0);
+                    refresh();
+                    if(prefs.getBoolean("autoLrc",false)&&!lyricFile(uri).exists())io.execute(()->{
+                        try{
+                            String raw=MusicSearch.lyrics(pick.title,pick.artist,pick.ms);
+                            main.post(()->{if(!isDestroyed()&&uri.equals(current)&&!lyricFile(uri).exists()&&!raw.isEmpty())saveLyrics(uri,raw,"LRCLIB · automatic");});
+                        }catch(Exception ignored){}
+                    });
+                }else if(!online){
+                    CheckBox lyrics=new CheckBox(this);lyrics.setText("Find synced lyrics on LRCLIB automatically");
+                    lyrics.setChecked(prefs.getBoolean("autoLrc",false));
+                    new AlertDialog.Builder(this).setTitle("Play a matching recording?")
+                        .setMessage("No matching file on this device. Search YouTube and cache audio for this song only if you have permission. Playback uses the matched audio.")
+                        .setView(lyrics).setNegativeButton("Cancel",null)
+                        .setPositiveButton("I have permission",(d,i)->{
+                            prefs.edit().putBoolean("autoLrc",lyrics.isChecked()).apply();resolve(pick,true);
+                        }).show();
+                }else new AlertDialog.Builder(this).setTitle(failed?"Couldn’t load verified audio":"No close studio match")
+                    .setMessage("Playback hasn’t changed. Review other versions or add your own file.")
+                    .setNegativeButton("Close",null).setPositiveButton("Review versions",(d,i)->match(pick.title,pick.artist,pick.ms,pick.code)).show();
+            });
+        });
     }
     private void search(){
         EditText field=input("Song, artist or track link",query);body.addView(field);
@@ -386,7 +447,7 @@ public final class MusicActivity extends Activity {
             if(query.length()<2){field.setError("Enter a song or artist");return;}
             getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(),0);
             while(body.getChildCount()>3)body.removeViewAt(3);
-            int token=++epoch;
+            cancelSelection();int token=++epoch;
             if(query.equals("..")||query.equals(".")){field.setError("Enter a song title");return;}
             String link=Listening.direct(query);
             if(!link.isEmpty()&&!Listening.service(link).equals("Spotify")){
@@ -394,16 +455,15 @@ public final class MusicActivity extends Activity {
                 return;
             }
             if(!link.isEmpty()){
-                row(body,button("Play on Spotify",()->listen("",link,"Spotify")));
+                field.setText(link);field.setSelection(0);
                 TextView msg=text("Reading Spotify track…",15,muted);body.addView(msg);
                 io.execute(()->{
                     try{
                         RecordingMatcher.Track ref=MainActivity.parseSpotifyEmbed(MusicSearch.get("https://open.spotify.com/embed/track/"+Uri.parse(link).getLastPathSegment()));
                         main.post(()->{if(token==epoch){
-                            msg.setText("Spotify  ·  "+ref.title+"  ·  "+ref.artist+"  ·  "+SongRules.clock(ref.durationMs>0?ref.durationMs:-1));
-                            row(body,button("Match audio",()->match(ref.title,ref.artist,ref.durationMs,ref.isrc)));
-                            routes(ref.title+" "+ref.artist,link);
-                            results(ref.title+" "+ref.artist,token,ref);
+                            msg.setText("Spotify  ·  Track");
+                            recording(ref.title,ref.artist,ref.durationMs,ref.isrc,link);
+                            row(body,button("Other versions",()->results(ref.title+" "+ref.artist,token,ref)));
                         }});
                     }catch(Exception ex){main.post(()->{if(token==epoch){
                         msg.setText("Spotify metadata unavailable. Try manual matching.");
@@ -411,11 +471,11 @@ public final class MusicActivity extends Activity {
                     }});}
                 });
             }else if(query.contains("://"))note("Use a full Spotify track, JioSaavn song or Gaana song URL.");
-            else{routes(query,"");results(query,token,null);}
+            else{results(query,token,null);row(body,button("Other services",()->listen(query,"","")));}
         });
         row(body,go);field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         field.setOnEditorActionListener((v,id,event)->{go.performClick();return true;});
-        note("Enter a title or paste a Spotify, JioSaavn or Gaana song link. These players open on request. Apple lists recordings. Commons streams audio.");
+        note("Enter a title or paste a Spotify, JioSaavn or Gaana song link. Tap a recording to play a matching file. Online matching is optional.");
         if(!query.isEmpty())field.setSelection(field.length());
     }
     private void match(String name,String artist,long duration,String code){
@@ -447,14 +507,7 @@ public final class MusicActivity extends Activity {
                                 tile(h.title,"Commons  ·  Tap to play",()->start(Collections.singletonList(m),0),"•••",()->
                                     new AlertDialog.Builder(this).setItems(new String[]{"Add to queue","View source & licence"},(d,i)->{if(i==0)enqueue(m);else open(h.link);}).show());
                             }else{
-                                boolean close=ref!=null&&SongRules.matches(ref.title,ref.artist,ref.durationMs,h.title,h.artist,h.duration);
-                                tile(h.title,h.artist+"  ·  "+SongRules.clock(h.duration>0?h.duration:-1)+(ref==null?"":close?"  ·  Close metadata":"  ·  Review version"),
-                                    ()->open(h.link),"Listen",()->new AlertDialog.Builder(this).setTitle(h.title+" · "+h.artist)
-                                        .setItems(new String[]{"Preferred service","Spotify","JioSaavn","Gaana","Match audio on YouTube","Open Apple listing"},(d,i)->{
-                                            if(i==5)open(h.link);
-                                            else if(i==4)match(h.title,h.artist,h.duration,"");
-                                            else listen(h.title+" "+h.artist,"",i==0?"":Listening.SERVICES[i-1]);
-                                        }).show());
+                                recording(h.title,h.artist,h.duration,"",h.link);
                             }
                         }
                     });
@@ -611,7 +664,7 @@ public final class MusicActivity extends Activity {
                 if(!secondary)lyricFile("translation:"+id).delete();
                 if(secondary)prefs.edit().putString("translation:"+id,label).apply();
                 if(!secondary)prefs.edit().putString("lyrics:"+id,label).remove("shift:"+id).apply();
-                if(id.equals(current))show(3);
+                if(id.equals(current)&&(page==3||!label.equals("LRCLIB · automatic")))show(3);
             }catch(Exception e){out.failWrite(stream);say("Could not save lyrics.");}
         };
         if(dest.exists())new AlertDialog.Builder(this).setTitle(secondary?"Replace translation?":"Replace lyrics, translation and timing?")
