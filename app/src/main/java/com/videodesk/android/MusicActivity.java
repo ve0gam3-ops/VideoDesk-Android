@@ -377,7 +377,7 @@ public final class MusicActivity extends Activity {
         if(page==6&&bigPlay!=null){
             bigPlay.setText(player.isPlaying()?"Ⅱ":"▶");bigHeart.setText(heart.getText());art.setImageDrawable(cover.getDrawable());badge.setText("Info");
             for(Tracks.Group g:player.getCurrentTracks().getGroups())if(g.getType()==C.TRACK_TYPE_AUDIO)
-                for(int i=0;i<g.length();i++)if(g.isTrackSelected(i)){
+                for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)){
                     Format f=g.getTrackFormat(i);String mime=str(f.sampleMimeType).replace("audio/","").replace("mp4a-latm","aac").replace("mpeg","mp3");
                     badge.setText(mime.toUpperCase(Locale.ROOT)+(f.bitrate>0?" "+f.bitrate/1000:""));
                 }
