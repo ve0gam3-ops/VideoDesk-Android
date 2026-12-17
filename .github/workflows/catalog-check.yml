@@ -17,8 +17,11 @@ jobs:
                   raw=r.read(4000000)
                   if b"<html" in raw[:2000]:
                       print("Page",x,len(raw),b"__NEXT_DATA__" in raw,raw.count(b"/song/"),raw.count(b"King Gnu"))
+                      import re
+                      print("Links",x,re.findall(rb"/song/[a-zA-Z0-9_-]+",raw)[:10],raw.lower().count(b"specialz"))
                       return
                   j=json.loads(raw)
+                  if "soundbound" in x:print("Sample",str(j[0])[:400]);print("Entries",[str(v)[:80] for v in j])
                   if "saavn" in x and j.get("results"):
                       o=j["results"][0];print("Fields",list(o),list(o.get("more_info",{})),o.get("perma_url"),o.get("more_info",{}).get("vlink"))
                   print('Schema',x,list(j)[:12] if isinstance(j,dict) else len(j))
