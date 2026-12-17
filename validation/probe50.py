@@ -67,13 +67,15 @@ def catalogue(i):
                     if (norm(artist) in norm(p) or (norm(artist)=='yorushika' and p=='ヨルシカ')) and d>0:return d
             return 'no exact hit'
         except Exception as e:return 'error '+str(getattr(e,'code',type(e).__name__))
-    return (title,artist,lookup(a,True),lookup('https://www.jiosaavn.com/api.php?__call=search.getResults&q='+q+'&_format=json&_marker=0&api_version=4&ctx=web6dot0',False))
+    duration=lookup(a,True)
+    if i<15 and not isinstance(duration,int):duration=lookup(a.replace('country=JP','country=IN'),True)
+    return (title,artist,duration,lookup('https://www.jiosaavn.com/api.php?__call=search.getResults&q='+q+'&_format=json&_marker=0&api_version=4&ctx=web6dot0',False))
 def match(ref):
     title,artist,a,b=ref
     ms=a if isinstance(a,int) else b
     if not isinstance(ms,int):return [*ref,'','no reference','','','']
     cmd=['python3','app/src/main/assets/vd-yt-dlp','--flat-playlist','--skip-download','--dump-single-json','--socket-timeout','10','--retries','1']
-    queries=['ytsearch20:"'+title+'" "Provided to YouTube"','ytsearch12:'+title+' '+artist]
+    queries=['ytsearch20:"'+title+'" "'+artist+'" "Provided to YouTube"','ytsearch8:'+title+' '+artist]
     candidates=[];errors=0
     for q in queries:
         try:
