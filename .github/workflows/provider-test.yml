@@ -26,8 +26,8 @@ jobs:
           python3 - <<'PYCODE'
           import subprocess,json,urllib.request,urllib.parse
           title='雲を抜け風下へ私だけ'
-          for q in [title+' Yorushika',title+' ヨルシカ']:
-              r=subprocess.run(['python3','app/src/main/assets/vd-yt-dlp','--flat-playlist','--skip-download','--dump-single-json','--socket-timeout','12','--retries','1','ytsearch10:'+q],capture_output=True,text=True,timeout=80)
+          for q in ['"'+title+'" "Provided to YouTube"','"'+title+'" "Yorushika" "Provided to YouTube"','"'+title+'" "ヨルシカ" "Provided to YouTube"']:
+              r=subprocess.run(['python3','app/src/main/assets/vd-yt-dlp','--flat-playlist','--skip-download','--dump-single-json','--socket-timeout','12','--retries','1','ytsearch20:'+q],capture_output=True,text=True,timeout=80)
               for item in json.loads(r.stdout or '{}').get('entries',[]):
                   print('Candidate',item.get('id'),item.get('title'),item.get('channel'),item.get('duration'))
           for region in ('JP','IN'):
