@@ -20,8 +20,8 @@ import java.util.*;
 import java.util.concurrent.*;
 
 public final class MusicActivity extends Activity {
-        private Typeface face,script;
-    private LinearLayout header,mini,transport,bar;
+    private Typeface face,script;
+    private LinearLayout header,bar;
     private TextView heading;
     private Button[] nav=new Button[3];
     private Button bigPlay,bigHeart,badge;
@@ -30,8 +30,8 @@ public final class MusicActivity extends Activity {
     private int backTo=4;
     private String category="All";
     private final Map<String,String> pictures=new HashMap<>();
-    private final Map<String,String> albumNames=new HashMap<>();
-    private final Map<String,List<MediaItem>> sets=new LinkedHashMap<>();
+
+
     private GradientDrawable border(int fill,int edge){
         GradientDrawable d=shade(fill);d.setCornerRadius(dp(32));d.setStroke(dp(1),edge);return d;
     }
@@ -41,7 +41,7 @@ public final class MusicActivity extends Activity {
     }
     private void screen(int index){
         if(index==6&&item()==null){show(0);return;}
-        if(index==6&&page!=6)backTo=page;
+        if(index==6&&page!=6&&page!=2&&page!=3)backTo=page;
         show(index);
     }
     @Override public void onBackPressed(){
@@ -72,7 +72,7 @@ public final class MusicActivity extends Activity {
         switchRow("Spotify","paired",true,()->show(7));
         switchRow("YouTube","paired",true,()->show(7));
         note("Linked for Spotify track lookup and YouTube matching.");
-        for(String p:providers)switchRow(p,"enabled:"+p,true,()->{});
+        for(String p:providers)if(!p.equals("YouTube"))switchRow(p,"enabled:"+p,true,()->{});
         switchRow("LRCLIB","lrclib",true,()->{});
         note("Apple lists recordings. Commons supplies audio. JioSaavn and Gaana links open in the service player.");
     }
@@ -237,7 +237,7 @@ public final class MusicActivity extends Activity {
     private String current="",pending="",query="",exportText="";
     private List<SongRules.Line> lines=Collections.emptyList();
     private final String[] sections={"Library","Search","Queue","Lyrics","Music","Settings","Player","Sources","Playback","Download"};
-    private final String[] providers={"Apple IN","Apple JP","Commons"};
+    private final String[] providers={"YouTube","Apple IN","Apple JP","Commons"};
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout box(boolean horizontal){
         LinearLayout v=new LinearLayout(this);
@@ -390,7 +390,7 @@ public final class MusicActivity extends Activity {
             try{
                 if(image!=cover&&epoch!=token)return;
                 java.net.URL u=new java.net.URL(url);
-                if(!u.getProtocol().equals("https")||!u.getHost().endsWith(".mzstatic.com"))return;
+                if(!u.getProtocol().equals("https")||(!u.getHost().endsWith(".mzstatic.com")&&!u.getHost().equals("i.ytimg.com")))return;
                 java.net.HttpURLConnection c=(java.net.HttpURLConnection)u.openConnection();
                 c.setInstanceFollowRedirects(false);c.setConnectTimeout(4000);c.setReadTimeout(5000);
                 try(InputStream in=c.getInputStream()){
@@ -440,9 +440,9 @@ public final class MusicActivity extends Activity {
             for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)){
                 Format f=g.getTrackFormat(i);
                 if(f.sampleMimeType!=null)s+="\n"+f.sampleMimeType;
-                if(f.bitrate>0)s+="  ·  "+f.bitrate/1000+" kbps";
+                if(f.bitrate>0)s+="\\nBitrate     "+f.bitrate/1000+" kbps";
                 if(f.sampleRate>0)s+="\n"+f.sampleRate+" Hz";
-                if(f.channelCount>0)s+="  ·  "+f.channelCount+" ch";
+                if(f.channelCount>0)s+="\\nChannels     "+(f.channelCount==2?"Stereo":f.channelCount==1?"Mono":f.channelCount+" ch");
             }
         }
         if(m.mediaId.startsWith("https://"))s+="\n"+Uri.parse(m.mediaId).getHost();
@@ -574,7 +574,7 @@ public final class MusicActivity extends Activity {
     }
     private void trackTile(MediaItem m){
         String a=str(m.mediaMetadata.artist);
-        tile(str(m.mediaMetadata.title),(a.isEmpty()?"":a+"  ·  ")+origin(m),()->start(Collections.singletonList(m),0),"•••",()->{
+        tile(str(m.mediaMetadata.title),(a.isEmpty()?"":a+"  ·  ")+origin(m),()->{start(Collections.singletonList(m),0);refresh();screen(6);},"•••",()->{
             boolean own=origin(m).equals("My files");
             boolean fav=page==0&&likedOnly;
             new AlertDialog.Builder(this).setTitle(m.mediaMetadata.title)
@@ -616,7 +616,7 @@ public final class MusicActivity extends Activity {
         progress=null;
     }
     void recording(String name,String artist,long ms,String code,String link){
-        Runnable playNow=()->resolve(new NativeMusic(name,artist,ms,code),false);
+        Runnable playNow=()->resolve(new NativeMusic(name,artist,ms,link.startsWith("https://www.youtube.com/watch?v=")?"yt:"+Uri.parse(link).getQueryParameter("v"):code),false);
         tile(name,artist+"  ·  "+SongRules.clock(ms>0?ms:-1),playNow,"▶",playNow);
         View result=body.getChildAt(body.getChildCount()-1);
         String picture=pictures.get(name+"|"+artist);
@@ -649,7 +649,7 @@ public final class MusicActivity extends Activity {
             try{
                 if(online)result=pick.fetch(getApplicationContext());
                 else{
-                    result=pick.local(getApplicationContext(),files);
+                    if(pick.code==null||!pick.code.startsWith("yt:"))result=pick.local(getApplicationContext(),files);
                     if(result==null)result=pick.cached(getApplicationContext());
                 }
             }catch(Exception e){failure=true;}
@@ -669,7 +669,7 @@ public final class MusicActivity extends Activity {
                             main.post(()->{if(!isDestroyed()&&uri.equals(current)&&!lyricFile(uri).exists()&&!raw.isEmpty())saveLyrics(uri,raw,"LRCLIB · automatic");});
                         }catch(Exception ignored){}
                     });
-                }else if(!online&&!prefs.getBoolean("paired",true)){say("No local match. Enable YouTube in Sources to match online.");}
+                }else if(!online&&(!prefs.getBoolean("paired",true)||!prefs.getBoolean("YouTube",true))){say("No local match. Enable YouTube in Sources to match online.");}
                 else if(!online){
                     CheckBox lyrics=new CheckBox(this);lyrics.setText("Find synced lyrics on LRCLIB automatically");
                     lyrics.setChecked(prefs.getBoolean("autoLrc",false));
@@ -704,7 +704,7 @@ public final class MusicActivity extends Activity {
                 row(body,button("Listen on "+Listening.service(link),()->listen("",link,Listening.service(link))));
                 return;
             }
-            if(!link.isEmpty()&&!prefs.getBoolean("paired",true)){note("Spotify is disabled in Sources.");return;}
+            if(!link.isEmpty()&&(!prefs.getBoolean("paired",true)||!prefs.getBoolean("Spotify link",true))){note("Enable Spotify in Sources and select Spotify link.");return;}
             if(!link.isEmpty()){
                 field.setText(link);field.setSelection(0);
                 TextView msg=text("Reading Spotify track…",15,muted);body.addView(msg);
@@ -735,7 +735,7 @@ public final class MusicActivity extends Activity {
             }else results(query,token,null);
         });
         body.removeView(field);LinearLayout top=box(true);flex(top,field);top.addView(action("Clear","×",()->{field.setText("");query="";epoch++;while(body.getChildCount()>3)body.removeViewAt(3);}));top.addView(go);body.addView(top,0);
-        for(String p:new String[]{"Local","Apple IN","Apple JP","Commons"})if(prefs.getBoolean("enabled:"+p,true)){
+        for(String p:new String[]{"Local","Spotify link","YouTube","Apple IN","Apple JP","Commons"})if((!p.equals("YouTube")&&!p.equals("Spotify link")||prefs.getBoolean("paired",true))&&prefs.getBoolean("enabled:"+p,true)){
             Button chip=button(p,()->{});chip.setSelected(prefs.getBoolean(p,true));paintChip(chip);
             chip.setOnClickListener(v->{chip.setSelected(!chip.isSelected());paintChip(chip);prefs.edit().putBoolean(p,chip.isSelected()).apply();if(field.length()>1)go.performClick();});
             filters.addView(chip);
@@ -766,11 +766,11 @@ public final class MusicActivity extends Activity {
             if(Arrays.stream(q.split("\\s+")).allMatch(meta::contains)){trackTile(m);local++;}
         }
         int requests=0;
-        for(String p:providers)if(prefs.getBoolean("enabled:"+p,true)&&prefs.getBoolean(p,true)&&(!p.equals("Commons")||category.equals("All")||category.equals("Songs"))){
+        for(String p:providers)if((!p.equals("YouTube")||prefs.getBoolean("paired",true)&&!category.equals("Albums"))&&prefs.getBoolean("enabled:"+p,true)&&prefs.getBoolean(p,true)&&(!p.equals("Commons")||category.equals("All")||category.equals("Songs"))){
             requests++;TextView label=text(p+"  ·  Searching…",16,accent);body.addView(label);
             io.execute(()->{
                 try{
-                    List<MusicSearch.Hit> hits=MusicSearch.search(p,term);
+                    List<MusicSearch.Hit> hits=p.equals("YouTube")?NativeMusic.search(getApplicationContext(),term):MusicSearch.search(p,term);
                     main.post(()->{
                         if(epoch!=token)return;
                         label.setText(p+(hits.isEmpty()?"  ·  No results":"  ·  "+hits.size()+" found"));
@@ -787,7 +787,7 @@ public final class MusicActivity extends Activity {
                         for(MusicSearch.Hit h:hits){
                             if(!h.stream.isEmpty()){
                                 MediaItem m=song(h.stream,h.title,"","Wikimedia Commons");
-                                tile(h.title,"Commons  ·  Tap to play",()->start(Collections.singletonList(m),0),"•••",()->
+                                tile(h.title,"Commons  ·  Tap to play",()->{start(Collections.singletonList(m),0);refresh();screen(6);},"•••",()->
                                     new AlertDialog.Builder(this).setItems(new String[]{"Add to queue","View source & licence"},(d,i)->{if(i==0)enqueue(m);else open(h.link);}).show());
                             }else{
                                 pictures.put(h.title+"|"+h.artist,h.art);recording(h.title,h.artist,h.duration,"",h.link);

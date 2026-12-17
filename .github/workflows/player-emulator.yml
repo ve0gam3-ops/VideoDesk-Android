@@ -46,7 +46,15 @@ jobs:
           arch: x86_64
           target: google_apis
           disable-animations: true
-          script: gradle connectedDebugAndroidTest --stacktrace
+          script: |
+            gradle connectedDebugAndroidTest --stacktrace
+            adb exec-out run-as com.videodesk.android cat files/player.png > player.png
+            adb exec-out run-as com.videodesk.android cat files/results.png > results.png
+            adb exec-out run-as com.videodesk.android cat files/sources.png > sources.png
+      - uses: actions/upload-artifact@v4
+        with:
+          name: MusicScreens
+          path: '*.png' 
       - name: Show test report
         if: always()
         run: find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 4000 {} \; || true

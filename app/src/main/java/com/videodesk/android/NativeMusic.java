@@ -50,6 +50,22 @@ final class NativeMusic {
         r.addOption("--socket-timeout","12");r.addOption("--retries","1");
         return YoutubeDL.getInstance().execute(r,job,(p,e,l)->kotlin.Unit.INSTANCE).getOut();
     }
+    static List<MusicSearch.Hit> search(Context c,String term)throws Exception{
+        MainActivity.prepareEngine(c);
+        NativeMusic request=new NativeMusic(term,"",0,"");
+        YoutubeDLRequest r=new YoutubeDLRequest("ytsearch12:"+term);
+        r.addOption("--flat-playlist");r.addOption("--skip-download");r.addOption("--dump-single-json");
+        JSONArray data=new JSONObject(request.run(r).trim()).getJSONArray("entries");
+        List<MusicSearch.Hit> out=new ArrayList<>();
+        for(int i=0;i<data.length();i++){
+            JSONObject o=data.optJSONObject(i);
+            if(o==null||o.optBoolean("is_live")||o.optInt("duration")<=0||!o.optString("id").matches("[A-Za-z0-9_-]{11}"))continue;
+            String id=o.getString("id");
+            MusicSearch.Hit h=new MusicSearch.Hit(o.getString("title"),o.optString("channel","YouTube"),"YouTube",o.optInt("duration")*1000L,"https://www.youtube.com/watch?v="+id,"");
+            h.art="https://i.ytimg.com/vi/"+id+"/hqdefault.jpg";out.add(h);
+        }
+        return out;
+    }
     private String source(String t,String a)throws Exception{
         YoutubeDLRequest r=new YoutubeDLRequest("ytsearch20:\""+t.replace("\""," ")+"\" \"Provided to YouTube\"");
         r.addOption("--flat-playlist");r.addOption("--skip-download");r.addOption("--dump-single-json");
@@ -66,7 +82,7 @@ final class NativeMusic {
     String fetch(Context c)throws Exception{
         if(ms<=0||artist.trim().isEmpty())return null;
         MainActivity.prepareEngine(c);
-        String id=source(title,artist);
+        String id=code!=null&&code.matches("yt:[A-Za-z0-9_-]{11}")?code.substring(3):source(title,artist);
         if(id==null&&!stopped){
             String alias=AudioRank.alias(title,artist,ms);
             if(alias!=null)id=source(alias,artist);

@@ -35,6 +35,12 @@ public class PlaybackTest {
         }
         return null;
     }
+    void capture(String name)throws Exception{
+        Thread.sleep(450);
+        try(OutputStream stream=ctx.openFileOutput(name+".png",0)){
+            inst.getUiAutomation().takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream);
+        }
+    }
     void tap(String label)throws Exception{
         ui(()->{
             View v=locate(activity.getWindow().getDecorView(),label);
@@ -87,7 +93,14 @@ public class PlaybackTest {
             com.google.common.util.concurrent.ListenableFuture<MediaController> f=ui(()->new MediaController.Builder(ctx,new SessionToken(ctx,new ComponentName(ctx,MusicService.class))).buildAsync());
             player=f.get(10,TimeUnit.SECONDS);
             Thread.sleep(1000);
-            tap("Library");tap("Play all  ·  1");
+            tap("⚙");tap("Extensions");capture("sources");tap("Spotify");waitFor(()->!ctx.getSharedPreferences("music_v2",0).getBoolean("paired",true),"Linked switch failed");
+            tap("⌂");tap("⌕");
+            assertNull(ui(()->locate(activity.getWindow().getDecorView(),"YouTube")));
+            assertNull(ui(()->locate(activity.getWindow().getDecorView(),"Spotify link")));
+            tap("⚙");tap("Extensions");tap("YouTube");tap("⌂");tap("⌕");
+            assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"YouTube")));
+            assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"Spotify link")));
+            tap("⌂");tap("Library");tap("Play all  ·  1");
             waitFor(()->player.isPlaying()&&player.getCurrentPosition()>250,"Playback failed");
             assertEquals(40000,ui(()->player.getDuration()).longValue(),100);
             tap("♡");tap("♡ Favourites");
@@ -103,9 +116,9 @@ public class PlaybackTest {
                 ctx.getSharedPreferences("vd_options",0).edit().putString("history","[{\"name\":\"Yorushika - Studio.wav\",\"uri\":\""+uri+"\"}]").commit();
                 activity.recording("Studio","Yorushika",40000,"","");return true;
             });
-            tap("▶");
+            capture("results");tap("▶");
             waitFor(()->player.isPlaying()&&"Studio".contentEquals(player.getMediaMetadata().title)&&player.getCurrentPosition()<10000,"Search did not replace the previous track");
-            tap("♫");tap("Verse");
+            capture("player");tap("♫");tap("Verse");
             waitFor(()->player.getCurrentPosition()>=12000,"Search lyric seek failed");
             tap("⌂");tap("←");
             long before=ui(()->player.getCurrentPosition());

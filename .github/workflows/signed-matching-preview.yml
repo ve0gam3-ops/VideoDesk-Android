@@ -1,4 +1,4 @@
-name: Build signed Video Desk 2.1.0 test artifact
+name: Video Desk 2.1.0 signed music preview
 on:
   push:
     branches: [vd-2.0-music-preview]
