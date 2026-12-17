@@ -31,7 +31,7 @@ final class MusicSearch {
         }finally{c.disconnect();}
     }
     static final class Hit {
-        final String title,artist,source,link,stream;
+        String album="",art="";final String title,artist,source,link,stream;
         final long duration;
         Hit(String t,String a,String s,long ms,String page,String audio){
             title=t;artist=a;source=s;duration=ms;link=page;stream=audio;
@@ -66,7 +66,7 @@ final class MusicSearch {
                 JSONObject song=rows.getJSONObject(i);
                 String page=song.optString("trackViewUrl");
                 if(!page.startsWith("https://music.apple.com/"))continue;
-                hits.add(new Hit(song.getString("trackName"),song.getString("artistName"),source,song.optLong("trackTimeMillis"),page,""));
+                hits.add(new Hit(song.getString("trackName"),song.getString("artistName"),source,song.optLong("trackTimeMillis"),page,""));hits.get(hits.size()-1).album=song.optString("collectionName");hits.get(hits.size()-1).art=song.optString("artworkUrl100");
             }
         }
         return hits;

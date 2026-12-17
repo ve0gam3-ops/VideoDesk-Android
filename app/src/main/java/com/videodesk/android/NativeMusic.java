@@ -76,7 +76,7 @@ final class NativeMusic {
         try{
             YoutubeDLRequest r=new YoutubeDLRequest("https://www.youtube.com/watch?v="+id);
             r.addOption("--no-playlist");r.addOption("--no-part");r.addOption("--max-filesize","40M");
-            r.addOption("-f","bestaudio[ext=m4a]/bestaudio");r.addOption("-o",temp.getAbsolutePath());
+            r.addOption("-f",c.getSharedPreferences("music_v2",0).getBoolean("small",false)?"worstaudio[ext=m4a]/worstaudio":"bestaudio[ext=m4a]/bestaudio");r.addOption("-o",temp.getAbsolutePath());
             run(r);
             if(stopped||!temp.isFile()||temp.length()>41943040||!AudioRank.within(ms,length(c,Uri.fromFile(temp).toString())))throw new IOException();
             if(!temp.renameTo(file(c)))throw new IOException();

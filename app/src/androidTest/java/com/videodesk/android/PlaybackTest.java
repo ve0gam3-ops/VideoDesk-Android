@@ -87,7 +87,7 @@ public class PlaybackTest {
             com.google.common.util.concurrent.ListenableFuture<MediaController> f=ui(()->new MediaController.Builder(ctx,new SessionToken(ctx,new ComponentName(ctx,MusicService.class))).buildAsync());
             player=f.get(10,TimeUnit.SECONDS);
             Thread.sleep(1000);
-            tap("Play all  ·  1");
+            tap("Library");tap("Play all  ·  1");
             waitFor(()->player.isPlaying()&&player.getCurrentPosition()>250,"Playback failed");
             assertEquals(40000,ui(()->player.getDuration()).longValue(),100);
             tap("♡");tap("♡ Favourites");
@@ -98,16 +98,16 @@ public class PlaybackTest {
             waitFor(()->!player.isPlaying(),"Pause failed");
             tap("Play");
             waitFor(()->player.isPlaying(),"Resume failed");
-            tap("Search");
+            tap("⌂");tap("⌕");
             ui(()->{
                 ctx.getSharedPreferences("vd_options",0).edit().putString("history","[{\"name\":\"Yorushika - Studio.wav\",\"uri\":\""+uri+"\"}]").commit();
                 activity.recording("Studio","Yorushika",40000,"","");return true;
             });
-            tap("Play");
+            tap("▶");
             waitFor(()->player.isPlaying()&&"Studio".contentEquals(player.getMediaMetadata().title)&&player.getCurrentPosition()<10000,"Search did not replace the previous track");
-            tap("Lyrics");tap("Verse");
+            tap("♫");tap("Verse");
             waitFor(()->player.getCurrentPosition()>=12000,"Search lyric seek failed");
-            tap("Queue");tap("‹  Back");
+            tap("⌂");tap("←");
             long before=ui(()->player.getCurrentPosition());
             waitFor(()->player.isPlaying()&&player.getCurrentPosition()>before+1200,"Background playback failed");
             lyric.delete();

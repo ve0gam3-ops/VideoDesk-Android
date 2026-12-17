@@ -1,4 +1,4 @@
-name: Build signed Video Desk 2.0.2 test artifact
+name: Build signed Video Desk 2.1.0 test artifact
 on:
   push:
     branches: [vd-2.0-music-preview]
@@ -17,6 +17,12 @@ jobs:
           curl --retry 3 -fLsS https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip -o badges.zip
           echo '1cf5975466881127a227d4c0510518a83542eacff57d0ac5240430263035ee1b  badges.zip' | sha256sum -c -
           mkdir -p app/src/main/assets
+          BASEFONT=https://raw.githubusercontent.com/google/fonts/214da10a99e5a6d390cb7465c4bd217f4d3f41ce/ofl
+          for font in Montserrat Caveat; do
+            lower=$(echo "$font" | tr A-Z a-z)
+            curl --retry 3 -fsSL "$BASEFONT/$lower/$font%5Bwght%5D.ttf" -o "app/src/main/assets/$font.ttf"
+            curl --retry 3 -fsSL "$BASEFONT/$lower/OFL.txt" -o "app/src/main/assets/$font-OFL.txt"
+          done
           unzip -p badges.zip png/white-regular@2x.png > app/src/main/assets/translation.png
       - uses: actions/setup-java@v4
         with:
@@ -91,8 +97,8 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '20'
-          VD_VERSION_NAME: '2.0.2'
+          VD_VERSION_CODE: '21'
+          VD_VERSION_NAME: '2.1.0'
         run: |
           set -euo pipefail
           test -n "$KEY_B64"
@@ -116,11 +122,11 @@ jobs:
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='20' versionName='2.0.2'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='21' versionName='2.1.0'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: VideoDesk-2.0.2-signed-preview
+          name: VideoDesk-2.1.0-signed-preview
           path: |
             VideoDesk.apk
             VideoDesk.apk.sha256
@@ -134,7 +140,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: VideoDesk-2.0.2-signed-preview
+          name: VideoDesk-2.1.0-signed-preview
       - name: Prepare signed upgrade
         run: |
           set -euo pipefail
@@ -151,7 +157,7 @@ jobs:
           sleep 4
           adb shell dumpsys package com.videodesk.android | grep -F 'versionName=2.0.1'
           adb install -r VideoDesk.apk
-          adb shell dumpsys package com.videodesk.android | grep -F 'versionName=2.0.2'
+          adb shell dumpsys package com.videodesk.android | grep -F 'versionName=2.1.0'
           adb shell am start -W -n com.videodesk.android/.MainActivity
           sleep 4
           adb shell pidof com.videodesk.android

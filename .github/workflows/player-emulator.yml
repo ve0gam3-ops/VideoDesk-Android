@@ -17,6 +17,12 @@ jobs:
           curl --retry 3 -fLsS https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip -o badges.zip
           echo '1cf5975466881127a227d4c0510518a83542eacff57d0ac5240430263035ee1b  badges.zip' | sha256sum -c -
           mkdir -p app/src/main/assets
+          BASEFONT=https://raw.githubusercontent.com/google/fonts/214da10a99e5a6d390cb7465c4bd217f4d3f41ce/ofl
+          for font in Montserrat Caveat; do
+            lower=$(echo "$font" | tr A-Z a-z)
+            curl --retry 3 -fsSL "$BASEFONT/$lower/$font%5Bwght%5D.ttf" -o "app/src/main/assets/$font.ttf"
+            curl --retry 3 -fsSL "$BASEFONT/$lower/OFL.txt" -o "app/src/main/assets/$font-OFL.txt"
+          done
           unzip -p badges.zip png/white-regular@2x.png > app/src/main/assets/translation.png
       - uses: actions/setup-java@v4
         with:
