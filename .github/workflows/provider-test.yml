@@ -9,9 +9,29 @@ jobs:
   check:
     runs-on: ubuntu-latest
     steps:
-      - run: |
-          curl -fLsS 'https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip' -o badges.zip && sha256sum badges.zip && unzip -l badges.zip | head -40
-          for url in https://www.jiosaavn.com/search/hello https://www.jiosaavn.com/search/song/SPECIALZ https://www.jiosaavn.com/search/songs/SPECIALZ https://www.jiosaavn.com/ https://www.jiosaavn.com/search/SPECIALZ%20King%20Gnu https://open.spotify.com/search/SPECIALZ ; do
-            curl -LsS --max-time 10 "$url" -o page -w 'Page %{http_code} %{url_effective}\n' || continue
-            grep -oE '<title[^>]*>[^<]+' page | cut -c1-100 || true
-          done
+      - name: Stage pinned yt-dlp engine
+        run: |
+          set -euo pipefail
+          ENGINE_VERSION=2026.12.06
+          BASE="https://github.com/yt-dlp/yt-dlp/releases/download/$ENGINE_VERSION"
+          TMP=$(mktemp -d)
+          trap 'rm -rf "$TMP"' EXIT
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 "$BASE/yt-dlp" -o "$TMP/yt-dlp"
+          curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --retry 3 "$BASE/SHA2-256SUMS" -o "$TMP/SHA2-256SUMS"
+          (cd "$TMP" && awk '$2 == "yt-dlp" || $2 == "*yt-dlp" { print; n++ } END { if(n != 1) exit 1 }' SHA2-256SUMS > engine.sum && sha256sum --check engine.sum)
+          mkdir -p app/src/main/assets
+          cp "$TMP/yt-dlp" app/src/main/assets/vd-yt-dlp
+      - name: Check public metadata for the reported recording
+        run: |
+          python3 - <<'PYCODE'
+          import subprocess,json,urllib.request,urllib.parse
+          title='雲を抜け風下へ私だけ'
+          for q in [title+' Yorushika',title+' ヨルシカ']:
+              r=subprocess.run(['python3','app/src/main/assets/vd-yt-dlp','--flat-playlist','--skip-download','--dump-single-json','--socket-timeout','12','--retries','1','ytsearch10:'+q],capture_output=True,text=True,timeout=80)
+              for item in json.loads(r.stdout or '{}').get('entries',[]):
+                  print('Candidate',item.get('id'),item.get('title'),item.get('channel'),item.get('duration'))
+          for region in ('JP','IN'):
+              url="https://itunes.apple.com/search?media=music&entity=song&limit=12&country="+region+"&term="+urllib.parse.quote(title+" Yorushika")
+              for item in json.load(urllib.request.urlopen(url,timeout=15))['results'][:4]:
+                  print('Listing',region,item['trackName'],item['artistName'],item['trackTimeMillis'])
+          PYCODE
