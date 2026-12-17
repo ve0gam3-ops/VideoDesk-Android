@@ -1,4 +1,4 @@
-name: Video Desk 2.1.0 • signed music beta build 26
+name: Video Desk 2.1.0 • signed music beta build 27
 on:
   push:
     branches: [vd-2.0-music-preview]
@@ -107,7 +107,7 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '26'
+          VD_VERSION_CODE: '27'
           VD_VERSION_NAME: '2.1.0'
         run: |
           set -euo pipefail
@@ -132,7 +132,7 @@ jobs:
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='26' versionName='2.1.0'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='27' versionName='2.1.0'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:

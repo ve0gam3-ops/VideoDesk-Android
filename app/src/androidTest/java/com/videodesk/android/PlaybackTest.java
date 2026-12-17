@@ -132,10 +132,21 @@ public class PlaybackTest {
             assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"Saavn")));
             assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"Gaana")));
             assertNull(ui(()->locate(activity.getWindow().getDecorView(),"YouTube")));
-            assertNull(ui(()->locate(activity.getWindow().getDecorView(),"Spotify link")));
+            assertNull(ui(()->locate(activity.getWindow().getDecorView(),"Spotify")));
             tap("⚙");tap("Extensions");tap("YouTube");tap("⌂");tap("⌕");
             assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"YouTube")));
-            assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"Spotify link")));
+            assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"Spotify")));
+            tap("⚙");tap("Extensions");tap("Bandcamp");tap("⌂");tap("⌕");
+            ui(()->{
+                TextView band=locate(activity.getWindow().getDecorView(),"Bandcamp");
+                assertNotNull(band);assertTrue(band.performLongClick());
+                assertFalse(ctx.getSharedPreferences("music_v2",0).getBoolean("Spotify link",true));
+                assertTrue(band.isSelected());assertTrue(band.performLongClick());
+                assertTrue(ctx.getSharedPreferences("music_v2",0).getBoolean("Spotify link",false));
+                return true;
+            });
+            tap("⚙");tap("Extensions");tap("Bandcamp");tap("⌂");tap("⌕");
+            assertNull(ui(()->locate(activity.getWindow().getDecorView(),"Bandcamp")));
             tap("⌂");tap("Library");tap("Play all  ·  1");
             waitFor(()->player.isPlaying()&&player.getCurrentPosition()>250,"Playback failed");
             assertEquals(40000,ui(()->player.getDuration()).longValue(),100);

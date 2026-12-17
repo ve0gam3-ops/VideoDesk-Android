@@ -39,7 +39,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
           sed -i "s/abiFilters 'arm64-v8a'/abiFilters 'x86_64'/" app/build.gradle
-          python3 validation/public50.py
+          mkdir -p app/src/androidTest/assets
+          cp validation/commons50.txt app/src/androidTest/assets/public50.txt
           gradle assembleDebug assembleDebugAndroidTest --stacktrace
       - uses: reactivecircus/android-emulator-runner@v2
         with:
