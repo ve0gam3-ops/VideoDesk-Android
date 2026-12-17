@@ -945,11 +945,11 @@ public final class MusicActivity extends Activity {
             io.execute(()->{
                 try{
                     if(epoch!=token)return;
-                    String key=p+"\n"+term;
-                    List<MusicSearch.Hit> rows=lookupCache(key);
+                    String cacheKey=p+"\n"+term;
+                    List<MusicSearch.Hit> rows=lookupCache(cacheKey);
                     if(rows==null){
                         rows=p.equals("YouTube")?NativeMusic.search(getApplicationContext(),term):MusicSearch.search(p,term);
-                        rememberResults(key,rows);
+                        rememberResults(cacheKey,rows);
                     }
                     List<MusicSearch.Hit> hits=rows;
                     main.post(()->{
