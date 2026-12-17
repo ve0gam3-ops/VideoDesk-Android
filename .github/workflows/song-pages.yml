@@ -1,0 +1,31 @@
+name: Check public song metadata
+on:
+  push:
+    branches: [vd-2.0-music-preview]
+    paths: ['.github/workflows/song-pages.yml']
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          python3 - <<'PY'
+          import urllib.request as u,json,re,concurrent.futures as c
+          def check(x):
+              try:
+                  r=u.urlopen(x,timeout=14)
+                  raw=r.read(3000000).decode()
+                  if 'audius' in x:
+                      j=json.loads(raw)['data'][0]
+                      print("Audius",j['title'],j['is_streamable'],j['id'])
+                      return
+                  print("Page",x,len(raw),re.findall(r'<meta [^>]*(?:duration|musician|og:title|og:image)[^>]*>',raw)[:8])
+                  for k in ['duration','byArtist','primary_artists','singers','artistName','artist_name','song_title']:
+                      m=re.search('"'+k+'".{0,95}',raw)
+                      if m:print(x.split('/')[2],m.group())
+              except Exception as e:print("Unavailable",x,str(e)[:80])
+          with c.ThreadPoolExecutor(5) as pool:list(pool.map(check,[
+              "https://www.jiosaavn.com/song/specialz-from-jujutsu-kaisen-piano-version/LwotewRRYkI",
+              "https://gaana.com/song/udi-special-version","https://gaana.com/song/specialz",
+              "https://api.audius.co/v1/tracks/search?query=anime&limit=10&app_name=VideoDesk"]))
+          PY
