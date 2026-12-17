@@ -1,4 +1,4 @@
-name: Build signed Video Desk 2.0.0 test artifact
+name: Build signed Video Desk 2.0.1 test artifact
 on:
   push:
     branches: [vd-2.0-music-preview]
@@ -11,6 +11,13 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Include official ML Kit translation attribution
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fLsS https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip -o badges.zip
+          echo '1cf5975466881127a227d4c0510518a83542eacff57d0ac5240430263035ee1b  badges.zip' | sha256sum -c -
+          mkdir -p app/src/main/assets
+          unzip -p badges.zip png/white-regular@2x.png > app/src/main/assets/translation.png
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -21,7 +28,7 @@ jobs:
           mkdir -p /tmp/vd-classes
           P=app/src/main/java/com/videodesk/android
           javac -encoding UTF-8 --release 8 -d /tmp/vd-classes "$P/RecordingMatcher.java" "$P/AudioIdentity.java" "$P/MusicSourcePolicy.java" validation/MatchingSmoke.java "$P/AudioRank.java" validation/AudioRankTest.java
-          javac --release 8 -cp /tmp/vd-classes -d /tmp/vd-classes "$P/SongRules.java" validation/SongRulesTest.java
+          javac --release 8 -cp /tmp/vd-classes -d /tmp/vd-classes "$P/Listening.java" "$P/SongRules.java" validation/SongRulesTest.java
           java -cp /tmp/vd-classes com.videodesk.android.SongRulesTest
           java -cp /tmp/vd-classes com.videodesk.android.MatchingSmoke
           java -cp /tmp/vd-classes com.videodesk.android.AudioRankTest
@@ -84,8 +91,8 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '18'
-          VD_VERSION_NAME: '2.0.0'
+          VD_VERSION_CODE: '19'
+          VD_VERSION_NAME: '2.0.1'
         run: |
           set -euo pipefail
           test -n "$KEY_B64"
@@ -105,17 +112,56 @@ jobs:
           with zipfile.ZipFile('VideoDesk.apk') as apk:
               assert apk.testzip() is None, "Corrupt APK entry"
               files=set(apk.namelist())
-              required={'lib/arm64-v8a/libchromaprint.so','lib/arm64-v8a/libvd_chromaprint.so','assets/chromaprint-LICENSE.md','assets/chromaprint-LGPL-2.1.txt','assets/chromaprint-KissFFT.txt','assets/vd-yt-dlp'}
+              required={'assets/translation.png','lib/arm64-v8a/libchromaprint.so','lib/arm64-v8a/libvd_chromaprint.so','assets/chromaprint-LICENSE.md','assets/chromaprint-LGPL-2.1.txt','assets/chromaprint-KissFFT.txt','assets/vd-yt-dlp'}
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='18' versionName='2.0.0'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='19' versionName='2.0.1'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
-          name: VideoDesk-2.0.0-signed-preview
+          name: VideoDesk-2.0.1-signed-preview
           path: |
             VideoDesk.apk
             VideoDesk.apk.sha256
           if-no-files-found: error
           retention-days: 30
+
+  upgrade:
+    needs: release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: VideoDesk-2.0.1-signed-preview
+      - name: Prepare signed upgrade
+        run: |
+          set -euo pipefail
+          sha256sum -c VideoDesk.apk.sha256
+          curl -fsSL --retry 3 https://github.com/ve0gam3-ops/VideoDesk-Android/releases/download/v17/VideoDesk.apk -o prior.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --print-certs prior.apk | grep -F 'Signer #1 certificate SHA-256 digest: bb14827fc084ac447d32d6d723e6a4b58f56ae9f3b7f3b0f1cca587fbcad1682'
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          cat > verify.sh <<'SCRIPT'
+          set -euo pipefail
+          adb install prior.apk
+          adb shell am start -W -n com.videodesk.android/.MainActivity
+          sleep 4
+          adb shell dumpsys package com.videodesk.android | grep -F 'versionName=1.7.4'
+          adb install -r VideoDesk.apk
+          adb shell dumpsys package com.videodesk.android | grep -F 'versionName=2.0.1'
+          adb shell am start -W -n com.videodesk.android/.MainActivity
+          sleep 4
+          adb shell pidof com.videodesk.android
+          adb shell uiautomator dump /sdcard/current.xml
+          adb shell cat /sdcard/current.xml | grep -oE '♫ +Music'
+          SCRIPT
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash verify.sh

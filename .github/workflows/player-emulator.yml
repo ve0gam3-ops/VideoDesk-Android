@@ -11,6 +11,13 @@ jobs:
     timeout-minutes: 22
     steps:
       - uses: actions/checkout@v4
+      - name: Include official ML Kit translation attribution
+        run: |
+          set -euo pipefail
+          curl --retry 3 -fLsS https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip -o badges.zip
+          echo '1cf5975466881127a227d4c0510518a83542eacff57d0ac5240430263035ee1b  badges.zip' | sha256sum -c -
+          mkdir -p app/src/main/assets
+          unzip -p badges.zip png/white-regular@2x.png > app/src/main/assets/translation.png
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

@@ -47,6 +47,24 @@ public class PlaybackTest {
         for(int i=0;i<100;i++){if(ui(condition))return;Thread.sleep(100);}
         fail(reason);
     }
+    @Test public void translateSample()throws Exception{
+        CountDownLatch finished=new CountDownLatch(1);
+        String[] result={""},status={""};
+        LineTranslator job=ui(()->{
+            LineTranslator t=new LineTranslator(SongRules.parse("[00:01.500]Good morning\n[00:05.000]Good morning"),"es",
+                info->status[0]=info,raw->{result[0]=raw;finished.countDown();});
+            t.start("en");return t;
+        });
+        try{
+            boolean completed=finished.await(95,TimeUnit.SECONDS);
+            System.out.println("Model check "+status[0]);
+            org.junit.Assume.assumeTrue("Emulator language download unavailable: "+status[0],completed&&!result[0].isEmpty());
+            java.util.List<SongRules.Line> lines=SongRules.parse(result[0]);
+            assertEquals(2,lines.size());assertEquals(1500,lines.get(0).ms);assertEquals(5000,lines.get(1).ms);
+            assertFalse("Good morning".equals(lines.get(0).text));
+            assertEquals(lines.get(0).text,lines.get(1).text);
+        }finally{ui(()->{job.close();return true;});}
+    }
     @Test public void playsAndSeeksInBackground()throws Exception{
         ContentResolver resolver=ctx.getContentResolver();
         ContentValues values=new ContentValues();

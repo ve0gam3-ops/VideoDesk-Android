@@ -22,6 +22,18 @@ public class SongRulesTest {
         check(!SongRules.matches("SPECIALZ","King Gnu",238000,"SPECIALZ","Cover",238000));
         check(!SongRules.matches("Hello","Sou",210000,"Hello (Live)","Sou",210000));
         check(!SongRules.matches("Hello","Sou",0,"Hello","Sou",210000));
+        String sp="https://open.spotify.com/track/6pv2nnWVOXg6Vn6fJyeifT";
+        check(Listening.direct(sp+"?si=abc").equals(sp));
+        check(Listening.page(sp).contains("/embed/track/"));
+        check(Listening.direct("https://gaana.com/song/specialz").endsWith("/specialz"));
+        check(Listening.direct("https://www.jiosaavn.com/song/specialz/123").endsWith("/123"));
+        check(Listening.direct("https://gaana.com@evil.test/song/specialz").isEmpty());
+        check(Listening.direct("https://gaana.com/song/%2e%2E").isEmpty());
+        check(Listening.direct("https://gaana.com.fake/song/x").isEmpty());
+        check(Listening.order("Gaana","Spotify",Collections.emptySet()).get(0).equals("Gaana"));
+        check(Listening.order("Gaana","Spotify",Collections.singleton("Gaana")).get(0).equals("Spotify"));
+        check(Listening.rank("ハロー","Sou",210000,"ハロー","Sou",225000)==0);
+        check(Listening.rank("ハロー","Sou",210000,"ハロー","Sou",210000)>Listening.rank("ハロー","Sou",210000,"ハロー","Sou",212000));
         System.out.println("PASS timed and plain lyrics, offsets, seek, duration boundary, artist and version conflicts");
     }
 }

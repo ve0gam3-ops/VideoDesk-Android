@@ -31,6 +31,7 @@ public final class MusicActivity extends Activity {
     private TextView title,credit,time,source,offset;
     private Button play,heart;
     private ImageView cover;
+    private LineTranslator translator;
     private boolean likedOnly;
     private final android.util.LruCache<String,Bitmap> covers=new android.util.LruCache<>(12);
     private SeekBar seek;
@@ -153,7 +154,7 @@ public final class MusicActivity extends Activity {
     @Override protected void onStart(){super.onStart();main.post(ticker);}
     @Override protected void onStop(){main.removeCallbacks(ticker);super.onStop();}
     @Override protected void onSaveInstanceState(Bundle b){super.onSaveInstanceState(b);b.putString("pending",pending);b.putString("query",query);b.putInt("page",page);}
-    @Override protected void onDestroy(){epoch++;main.removeCallbacksAndMessages(null);io.shutdownNow();if(future!=null)MediaController.releaseFuture(future);super.onDestroy();}
+    @Override protected void onDestroy(){if(translator!=null)translator.close();epoch++;main.removeCallbacksAndMessages(null);io.shutdownNow();if(future!=null)MediaController.releaseFuture(future);super.onDestroy();}
     private void refresh(){
         MediaItem m=item();card.setVisibility(m==null?View.GONE:View.VISIBLE);
         String id=m==null?"":m.mediaId;
@@ -363,8 +364,17 @@ public final class MusicActivity extends Activity {
         e.setPadding(dp(12),dp(12),dp(12),dp(12));
         e.setFilters(new android.text.InputFilter[]{new android.text.InputFilter.LengthFilter(300)});return e;
     }
+    private void listen(String term,String link,String choice){
+        if(ready())player.pause();
+        startActivity(new Intent(this,ListeningActivity.class).putExtra("term",term).putExtra("link",link).putExtra("choice",choice));
+    }
+    private void routes(String term,String link){
+        row(body,button("Spotify",()->listen(term,link,"Spotify")),
+            button("JioSaavn",()->listen(term,link,"JioSaavn")),button("Gaana",()->listen(term,link,"Gaana")));
+        row(body,button("Listen with preferred service",()->listen(term,link,"")));
+    }
     private void search(){
-        EditText field=input("Song, artist or Spotify track link",query);body.addView(field);
+        EditText field=input("Song, artist or track link",query);body.addView(field);
         LinearLayout filters=box(true);body.addView(filters);
         for(String p:providers){
             CheckBox c=new CheckBox(this);c.setText(p);c.setTextSize(13);c.setTextColor(ink);c.setChecked(prefs.getBoolean(p,!p.endsWith("JP")));
@@ -377,8 +387,14 @@ public final class MusicActivity extends Activity {
             getSystemService(android.view.inputmethod.InputMethodManager.class).hideSoftInputFromWindow(field.getWindowToken(),0);
             while(body.getChildCount()>3)body.removeViewAt(3);
             int token=++epoch;
-            String link=MainActivity.spotifyTrackUrl(query);
+            if(query.equals("..")||query.equals(".")){field.setError("Enter a song title");return;}
+            String link=Listening.direct(query);
+            if(!link.isEmpty()&&!Listening.service(link).equals("Spotify")){
+                row(body,button("Listen on "+Listening.service(link),()->listen("",link,Listening.service(link))));
+                return;
+            }
             if(!link.isEmpty()){
+                row(body,button("Play on Spotify",()->listen("",link,"Spotify")));
                 TextView msg=text("Reading Spotify track…",15,muted);body.addView(msg);
                 io.execute(()->{
                     try{
@@ -386,6 +402,7 @@ public final class MusicActivity extends Activity {
                         main.post(()->{if(token==epoch){
                             msg.setText("Spotify  ·  "+ref.title+"  ·  "+ref.artist+"  ·  "+SongRules.clock(ref.durationMs>0?ref.durationMs:-1));
                             row(body,button("Match audio",()->match(ref.title,ref.artist,ref.durationMs,ref.isrc)));
+                            routes(ref.title+" "+ref.artist,link);
                             results(ref.title+" "+ref.artist,token,ref);
                         }});
                     }catch(Exception ex){main.post(()->{if(token==epoch){
@@ -393,12 +410,12 @@ public final class MusicActivity extends Activity {
                         row(body,button("Open matching tools",()->{setResult(RESULT_OK,new Intent().putExtra("spotify",link));finish();}));
                     }});}
                 });
-            }else if(query.contains("://"))note("Use a Spotify track URL or search by title.");
-            else results(query,token,null);
+            }else if(query.contains("://"))note("Use a full Spotify track, JioSaavn song or Gaana song URL.");
+            else{routes(query,"");results(query,token,null);}
         });
         row(body,go);field.setImeOptions(android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH);
         field.setOnEditorActionListener((v,id,event)->{go.performClick();return true;});
-        note("Search your files and selected services. Apple lists recordings. Commons streams audio. Spotify links look up track details first.");
+        note("Enter a title or paste a Spotify, JioSaavn or Gaana song link. These players open on request. Apple lists recordings. Commons streams audio.");
         if(!query.isEmpty())field.setSelection(field.length());
     }
     private void match(String name,String artist,long duration,String code){
@@ -423,6 +440,7 @@ public final class MusicActivity extends Activity {
                         label.setText(p+(hits.isEmpty()?"  ·  No results":"  ·  "+hits.size()+" found"));
                         if(hits.isEmpty())return;
                         body.addView(text(p.equals("Commons")?"Wikimedia Commons  ·  Audio":p+"  ·  Catalogue",17,ink));
+                        if(ref!=null)hits.sort(Comparator.comparingInt((MusicSearch.Hit h)->Listening.rank(ref.title,ref.artist,ref.durationMs,h.title,h.artist,h.duration)).reversed());
                         for(MusicSearch.Hit h:hits){
                             if(!h.stream.isEmpty()){
                                 MediaItem m=song(h.stream,h.title,"","Wikimedia Commons");
@@ -431,7 +449,12 @@ public final class MusicActivity extends Activity {
                             }else{
                                 boolean close=ref!=null&&SongRules.matches(ref.title,ref.artist,ref.durationMs,h.title,h.artist,h.duration);
                                 tile(h.title,h.artist+"  ·  "+SongRules.clock(h.duration>0?h.duration:-1)+(ref==null?"":close?"  ·  Close metadata":"  ·  Review version"),
-                                    ()->open(h.link),"Match",()->match(h.title,h.artist,h.duration,""));
+                                    ()->open(h.link),"Listen",()->new AlertDialog.Builder(this).setTitle(h.title+" · "+h.artist)
+                                        .setItems(new String[]{"Preferred service","Spotify","JioSaavn","Gaana","Match audio on YouTube","Open Apple listing"},(d,i)->{
+                                            if(i==5)open(h.link);
+                                            else if(i==4)match(h.title,h.artist,h.duration,"");
+                                            else listen(h.title+" "+h.artist,"",i==0?"":Listening.SERVICES[i-1]);
+                                        }).show());
                             }
                         }
                     });
@@ -442,6 +465,37 @@ public final class MusicActivity extends Activity {
     }
     private void open(String link){try{startActivity(new Intent(Intent.ACTION_VIEW,Uri.parse(link)));}catch(Exception e){say("Cannot open this link.");}}
     private File lyricFile(String id){return new File(getFilesDir(),UUID.nameUUIDFromBytes(id.getBytes(java.nio.charset.StandardCharsets.UTF_8))+".lrc");}
+    private void translate(String id){
+        if(translator!=null){say("Translation in progress");return;}
+        String[] labels={"Detect automatically","English","Hindi","Japanese","Bengali","Spanish","French","German","Korean","Chinese","Tamil","Telugu","Marathi","Gujarati","Urdu","Russian"};
+        String[] codes={"auto","en","hi","ja","bn","es","fr","de","ko","zh","ta","te","mr","gu","ur","ru"};
+        LinearLayout form=box(false);
+        Spinner from=new Spinner(this),to=new Spinner(this);
+        from.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,labels));
+        to.setAdapter(new ArrayAdapter<>(this,android.R.layout.simple_spinner_dropdown_item,Arrays.copyOfRange(labels,1,labels.length)));
+        to.setSelection(prefs.getInt("translationTarget",0));
+        form.addView(text("Original",15,Color.WHITE));form.addView(from);
+        form.addView(text("Translate into",15,Color.WHITE));form.addView(to);
+        form.setBackgroundColor(0xff172943);form.setPadding(dp(16),dp(8),dp(16),dp(8));
+        new AlertDialog.Builder(this).setTitle("Translate lyrics").setView(form)
+            .setMessage("Translation runs on this device. First use downloads language models and may use mobile data. Machine translations can contain errors.")
+            .setNegativeButton("Cancel",null).setPositiveButton("Translate",(d,k)->{
+                if(!id.equals(current)||lines.isEmpty())return;
+                int target=to.getSelectedItemPosition();
+                prefs.edit().putInt("translationTarget",target).apply();
+                AlertDialog status=new AlertDialog.Builder(this).setTitle("On-device translation").setMessage("Starting…")
+                    .setNegativeButton("Cancel",(a,i)->{if(translator!=null)translator.close();translator=null;}).setCancelable(false).show();
+                String label="Auto · "+labels[target+1];
+                translator=new LineTranslator(lines,codes[target+1],status::setMessage,raw->{
+                    translator=null;
+                    if(raw.isEmpty()){status.getButton(-2).setText("Close");return;}
+                    status.dismiss();
+                    if(!current.equals(id)){say("Track changed. Translation discarded.");return;}
+                    saveLyrics(id,raw,label);
+                });
+                translator.start(codes[from.getSelectedItemPosition()]);
+            }).show();
+    }
     private void lyrics(){
         MediaItem m=item();
         if(m==null){note("Play a recording to view its lyrics.");return;}
@@ -472,7 +526,16 @@ public final class MusicActivity extends Activity {
                 }else if(i==4){translated.delete();show(3);}
                 else if(file.delete()){translated.delete();prefs.edit().remove("lyrics:"+id).remove("shift:"+id).apply();show(3);}
             }).show());
-        row(body,tools);
+        row(body,tools,button("Translate",()->translate(id)));
+        String mode=prefs.getString("translation:"+id,"");
+        if(!translation.isEmpty()&&mode.startsWith("Auto")){
+            LinearLayout attribution=box(true);flex(attribution,text(mode,12,muted));
+            ImageView logo=new ImageView(this);logo.setContentDescription("Powered by Google Translate");
+            try(InputStream input=getAssets().open("translation.png")){logo.setImageBitmap(BitmapFactory.decodeStream(input));}catch(IOException ignored){}
+            logo.setBackgroundColor(0xff172943);
+            attribution.addView(logo,new LinearLayout.LayoutParams(dp(154),dp(28)));
+            body.addView(attribution);
+        }
         verses=box(false);body.addView(verses);
         int lineNumber=0;
         for(SongRules.Line l:lines){
@@ -539,13 +602,14 @@ public final class MusicActivity extends Activity {
     private void saveLyrics(String id,String raw,String label){
         if(isDestroyed()||id.isEmpty()||!id.equals(current))return;
         if(raw.indexOf('\0')>=0||SongRules.parse(raw).isEmpty()){say("No readable lyrics found.");return;}
-        boolean secondary="Translation".equals(label);
+        boolean secondary="Translation".equals(label)||label.startsWith("Auto");
         File dest=lyricFile(secondary?"translation:"+id:id);
         Runnable save=()->{
             android.util.AtomicFile out=new android.util.AtomicFile(dest);FileOutputStream stream=null;
             try{
                 stream=out.startWrite();stream.write(raw.getBytes("UTF-8"));out.finishWrite(stream);
                 if(!secondary)lyricFile("translation:"+id).delete();
+                if(secondary)prefs.edit().putString("translation:"+id,label).apply();
                 if(!secondary)prefs.edit().putString("lyrics:"+id,label).remove("shift:"+id).apply();
                 if(id.equals(current))show(3);
             }catch(Exception e){out.failWrite(stream);say("Could not save lyrics.");}
