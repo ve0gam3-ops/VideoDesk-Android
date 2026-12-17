@@ -57,6 +57,11 @@ public class PlaybackTest {
         for(int i=0;i<100;i++){if(ui(condition))return;Thread.sleep(100);}
         fail(reason);
     }
+    @Test public void searchOrdering(){
+        assertEquals("ytsearch20:\"ハロー\" \"Sou\" \"Provided to YouTube\"",NativeMusic.studioQuery("ハロー","Sou",0));
+        assertEquals("ytsearch20:\"ハロー\" \"Provided to YouTube\"",NativeMusic.studioQuery("ハロー","Sou",1));
+        assertEquals("ytsearch12:ハロー Sou",NativeMusic.studioQuery("ハロー","Sou",3));
+    }
     @Test public void rankFallbackAndGate()throws Exception{
         JSONArray list=new JSONArray();
         for(int i=0;i<5;i++)list.put(new JSONObject().put("id","0000000000"+i).put("title",i==4?"SPECIALZ (cover)":"SPECIALZ")

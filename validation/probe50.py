@@ -75,7 +75,7 @@ def match(ref):
     ms=a if isinstance(a,int) else b
     if not isinstance(ms,int):return [*ref,'','no reference','','','']
     cmd=['python3','app/src/main/assets/vd-yt-dlp','--flat-playlist','--skip-download','--dump-single-json','--socket-timeout','10','--retries','1']
-    queries=['ytsearch20:"'+title+'" "'+artist+'" "Provided to YouTube"','ytsearch8:'+title+' '+artist]
+    queries=['ytsearch20:"'+title+'" "'+artist+'" "Provided to YouTube"','ytsearch20:"'+title+'" "Provided to YouTube"','ytsearch12:'+title+' '+artist]
     candidates=[];errors=0
     for q in queries:
         try:

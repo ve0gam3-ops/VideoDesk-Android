@@ -71,8 +71,14 @@ final class NativeMusic {
         }
         return out;
     }
-    private List<String> sources(String t,String a,boolean broad)throws Exception{
-        YoutubeDLRequest r=new YoutubeDLRequest(broad?"ytsearch12:"+t+" "+a:"ytsearch20:\""+t.replace("\""," ")+"\" \"Provided to YouTube\"");
+    static String studioQuery(String title,String artist,int round){
+        String track=title.replace("\""," ").trim();
+        String performer=artist.replace("\""," ").trim();
+        if(round==3)return "ytsearch12:"+track+" "+performer;
+        return "ytsearch20:\""+track+"\" "+(round==0&&!performer.isEmpty()?"\""+performer+"\" ":"")+"\"Provided to YouTube\"";
+    }
+    private List<String> sources(String t,String a,int round)throws Exception{
+        YoutubeDLRequest r=new YoutubeDLRequest(studioQuery(t,a,round));
         r.addOption("--flat-playlist");r.addOption("--skip-download");r.addOption("--dump-single-json");
         JSONArray items=new JSONObject(run(r).trim()).getJSONArray("entries");
         return rank(items,t,a,ms,code);
@@ -100,10 +106,10 @@ final class NativeMusic {
         String alias=AudioRank.alias(title,artist,ms);
         Set<String> tried=new HashSet<>();
         Exception failure=null;
-        for(int round=0;round<(direct?1:3)&&!stopped;round++){
-            if(round==1&&alias==null)continue;
+        for(int round=0;round<(direct?1:4)&&!stopped;round++){
+            if(round==2&&alias==null)continue;
             List<String> ids;
-            try{ids=direct?Collections.singletonList(code.substring(3)):sources(round==1?alias:title,artist,round==2);}
+            try{ids=direct?Collections.singletonList(code.substring(3)):sources(round==2?alias:title,artist,round);}
             catch(Exception error){failure=error;continue;}
             for(String id:ids){
                 if(stopped||tried.size()>=3)break;
