@@ -1,0 +1,49 @@
+name: Publish verified Video Desk 2.0.1
+on:
+  push:
+    branches: [vd-2.0-music-preview]
+    paths: ['.github/workflows/publish-v19.yml']
+permissions:
+  actions: read
+  contents: write
+concurrency: videodesk-release
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      SOURCE: fc639ce0f9907433fd70e34e6d512a201733e190
+      EXPECTED: 0dc19fcc7ff19ebb3b7135ddccee6ccbe5d4ba2bbc7c0955d87e0f0e13866102
+    steps:
+      - name: Check exact signed APK and previous signing identity
+        run: |
+          set -euo pipefail
+          gh run download 49967427971 -n VideoDesk-2.0.1-signed-preview
+          echo "$EXPECTED  VideoDesk.apk" | sha256sum -c -
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          "$tools/apksigner" verify --print-certs VideoDesk.apk > new.cert
+          grep -Fx 'Signer #1 certificate SHA-256 digest: bb14827fc084ac447d32d6d723e6a4b58f56ae9f3b7f3b0f1cca587fbcad1682' new.cert
+          "$tools/aapt" dump badging VideoDesk.apk > info.txt
+          grep "^package: name='com.videodesk.android' versionCode='19' versionName='2.0.1'" info.txt
+          old=$(gh api "repos/$GH_REPO/releases/latest" --jq .tag_name)
+          echo "Previous release $old"
+          [[ $old =~ ^v?[0-9]+$ && ${old#v} -lt 19 ]]
+          gh release download "$old" -p VideoDesk.apk -D previous
+          "$tools/apksigner" verify --print-certs previous/VideoDesk.apk > old.cert
+          diff <(grep 'certificate SHA-256 digest:' old.cert) <(grep 'certificate SHA-256 digest:' new.cert)
+      - name: Publish and verify in-app update
+        run: |
+          set -euo pipefail
+          gh release create v19 VideoDesk.apk --target "$SOURCE" --latest --title "Video Desk 2.0.1" --notes "Open Music for background playback, favourites, queues, synced lyrics and on-device translation. The first translation may download language models. Spotify, JioSaavn and Gaana use provider players. Sign-in, regional limits or previews may apply. Includes recording matching and the existing download tools. Upgrade from 1.7.4, playback and translation passed Android 15 emulator tests. Physical phone and full provider playback tests remain pending."
+          for i in {1..8}; do
+            gh api "repos/$GH_REPO/releases/latest" > latest.json
+            if jq -e --arg url "https://github.com/$GH_REPO/releases/download/v19/VideoDesk.apk" '.tag_name=="v19" and .draft==false and .prerelease==false and any(.assets[]; .name=="VideoDesk.apk" and .browser_download_url==$url)' latest.json; then
+              curl -fsSL --retry 3 "https://github.com/$GH_REPO/releases/download/v19/VideoDesk.apk" -o published.apk
+              echo "$EXPECTED  published.apk" | sha256sum -c -
+              exit 0
+            fi
+            sleep 5
+          done
+          exit 1
