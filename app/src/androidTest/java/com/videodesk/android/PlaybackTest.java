@@ -37,7 +37,10 @@ public class PlaybackTest {
     }
     void capture(String name)throws Exception{
         Thread.sleep(450);
-        try(OutputStream stream=ctx.openFileOutput(name+".png",0)){
+        ContentValues png=new ContentValues();
+        png.put("_display_name",name+".png");png.put("mime_type","image/png");png.put("relative_path","Pictures/VDTests");
+        Uri output=ctx.getContentResolver().insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI,png);
+        try(OutputStream stream=ctx.getContentResolver().openOutputStream(output)){
             inst.getUiAutomation().takeScreenshot().compress(android.graphics.Bitmap.CompressFormat.PNG,100,stream);
         }
     }
