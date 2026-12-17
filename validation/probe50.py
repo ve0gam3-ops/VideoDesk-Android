@@ -87,7 +87,8 @@ def match(ref):
             scores=[int(x) for x in result.stdout.splitlines()]
             assert len(scores)==len(rows)
             candidates.extend((s,r['id'],r['duration']) for s,r in zip(scores,rows) if s>0)
-            if candidates:break
+            with open('candidates.jsonl','a') as trace:
+                trace.write(json.dumps([title,artist,ms,queries.index(q),[[r['id'],r['title'],r.get('channel'),r['duration'],score] for r,score in zip(rows,scores)]])+'\n')
         except (subprocess.SubprocessError,KeyError,ValueError) as e:errors+=1
     best=max(candidates,default=(0,'',''))
     return [*ref,ms,'candidate' if candidates else ('error' if errors else 'no match'),best[1],best[2],errors]

@@ -30,4 +30,6 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: SongBench
-          path: songs.csv
+          path: |
+            songs.csv
+            candidates.jsonl
