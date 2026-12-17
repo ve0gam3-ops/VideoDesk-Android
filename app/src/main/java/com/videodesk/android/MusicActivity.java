@@ -59,7 +59,7 @@ public final class MusicActivity extends Activity {
             logo.setBackground(border(0xff000000|Color.HSVToColor(new float[]{Math.abs(name.hashCode()%360),.74f,.73f}),0));
             logo.setGravity(Gravity.CENTER);r.addView(logo,new LinearLayout.LayoutParams(dp(34),dp(34)));
             LinearLayout label=box(false);label.addView(text(name,17,ink));
-            String kind=name.equals("Spotify")?"Track links":name.equals("YouTube")?"Search and matching":name.equals("Commons")?"Direct audio":name.equals("LRCLIB")?"Synced lyrics":name.equals("Gaana")||name.equals("Saavn")?"Search and service player":"Catalogue";
+            String kind=name.equals("Spotify")?"Track links":name.equals("YouTube")?"Search and matching":(name.equals("Commons")||name.equals("Audius"))?"Direct audio":name.equals("LRCLIB")?"Synced lyrics":name.equals("Gaana")||name.equals("Saavn")?"Search and service player":"Catalogue";
             label.addView(text(kind,12,muted));flex(r,label);
         }else flex(r,text(name,17,ink));Switch sw=new Switch(this);sw.setContentDescription(name);
         sw.setChecked(prefs.getBoolean(key,initial));
@@ -228,6 +228,7 @@ public final class MusicActivity extends Activity {
     private void saveTrack(MediaItem m){
         if(!m.mediaId.startsWith("file:")){
             if(m.mediaId.startsWith("content:"))say("Already on this device");
+            else if(m.mediaId.startsWith("https://api.audius.co/"))say("Streaming only. Open the artist page for download options.");
             else if(m.mediaId.startsWith("https://upload.wikimedia.org/"))open(m.mediaId);
             return;
         }
@@ -269,7 +270,7 @@ public final class MusicActivity extends Activity {
     private String current="",pending="",query="",exportText="";
     private List<SongRules.Line> lines=Collections.emptyList();
     private final String[] sections={"Library","Search","Queue","Lyrics","Music","Settings","Player","Sources","Playback","Download"};
-    private final String[] providers={"YouTube","Saavn","Gaana","Deezer","Apple IN","Apple JP","Commons"};
+    private final String[] providers={"YouTube","Saavn","Gaana","Deezer","Audius","Apple IN","Apple JP","Commons"};
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout box(boolean horizontal){
         LinearLayout v=new LinearLayout(this);
@@ -439,7 +440,7 @@ public final class MusicActivity extends Activity {
             try{
                 if(image!=cover&&epoch!=token)return;
                 java.net.URL u=new java.net.URL(url);
-                if(!u.getProtocol().equals("https")||(!u.getHost().endsWith(".mzstatic.com")&&!u.getHost().equals("i.ytimg.com")&&!u.getHost().equals("c.saavncdn.com")&&!u.getHost().endsWith(".dzcdn.net")))return;
+                if(!u.getProtocol().equals("https")||(!u.getHost().endsWith(".mzstatic.com")&&!u.getHost().equals("i.ytimg.com")&&!u.getHost().endsWith(".gaanacdn.com")&&!u.getHost().equals("c.saavncdn.com")&&!u.getHost().endsWith(".dzcdn.net")))return;
                 java.net.HttpURLConnection c=(java.net.HttpURLConnection)u.openConnection();
                 c.setInstanceFollowRedirects(false);c.setConnectTimeout(4000);c.setReadTimeout(5000);
                 try(InputStream in=c.getInputStream()){
@@ -495,15 +496,19 @@ public final class MusicActivity extends Activity {
     }
     private void details(){
         MediaItem m=item();if(m==null)return;
-        String s=str(m.mediaMetadata.title)+"\n"+origin(m)+"\n"+SongRules.clock(player.getDuration());
+        String s=str(m.mediaMetadata.title)+"\nAudio     "+origin(m)+"\nLength     "+SongRules.clock(player.getDuration());
+        String ref=prefs.getString("listing:"+m.mediaId,"");
+        if(!ref.isEmpty())s+="\nListing     "+ref;
+        String audio=prefs.getString("audio:"+m.mediaId,"");
+        if(audio.startsWith("https://www.youtube.com/watch?v="))s+="\nYouTube ID     "+Uri.parse(audio).getQueryParameter("v");
         for(Tracks.Group g:player.getCurrentTracks().getGroups()){
             if(g.getType()!=C.TRACK_TYPE_AUDIO)continue;
             for(int i=0;i<g.length;i++)if(g.isTrackSelected(i)){
                 Format f=g.getTrackFormat(i);
-                if(f.sampleMimeType!=null)s+="\n"+f.sampleMimeType;
-                if(f.bitrate>0)s+="\\nBitrate     "+f.bitrate/1000+" kbps";
-                if(f.sampleRate>0)s+="\n"+f.sampleRate+" Hz";
-                if(f.channelCount>0)s+="\\nChannels     "+(f.channelCount==2?"Stereo":f.channelCount==1?"Mono":f.channelCount+" ch");
+                if(f.sampleMimeType!=null)s+="\nCodec     "+f.sampleMimeType.replace("audio/","").replace("mp4a-latm","aac").replace("mpeg","mp3").toUpperCase(Locale.ROOT);
+                if(f.bitrate>0)s+="\nBitrate     "+f.bitrate/1000+" kbps";
+                if(f.sampleRate>0)s+="\nSample rate     "+(f.sampleRate/1000.0)+" kHz";
+                if(f.channelCount>0)s+="\nChannels     "+(f.channelCount==2?"Stereo":f.channelCount==1?"Mono":f.channelCount+" ch");
             }
         }
         if(m.mediaId.startsWith("https://"))s+="\n"+Uri.parse(m.mediaId).getHost();
@@ -615,7 +620,7 @@ public final class MusicActivity extends Activity {
                 if(id.startsWith("file:")){
                     String path=Uri.parse(id).getPath();
                     if(path==null||!path.startsWith(getCacheDir().getAbsolutePath()+"/track-")||path.contains("..")||!new File(path).isFile())continue;
-                }else if(!id.startsWith("content://")&&!id.startsWith("https://upload.wikimedia.org/wikipedia/commons/"))continue;
+                }else if(!id.startsWith("content://")&&!id.startsWith("https://api.audius.co/v1/tracks/")&&!id.startsWith("https://upload.wikimedia.org/wikipedia/commons/"))continue;
                 try{
                     JSONObject data=new JSONObject((String)e.getValue());
                     songs.add(song(id,data.getString("title"),data.optString("artist"),data.getString("source")));
@@ -677,11 +682,37 @@ public final class MusicActivity extends Activity {
         if(progress!=null)progress.dismiss();
         progress=null;
     }
+    private void songPage(String link,boolean autoplay){
+        int request=++epoch;
+        String source=Listening.service(link);
+        TextView msg=text("Reading "+source+"…",15,muted);
+        if(!autoplay)body.addView(msg);else say("Checking "+source+" track…");
+        io.execute(()->{
+            try{
+                SongPage pageData=SongPage.read(MusicSearch.get(link),source.equals("Gaana"));
+                String name=MusicSearch.plain(pageData.title),credit=MusicSearch.plain(pageData.artist);
+                main.post(()->{
+                    if(request!=epoch||isDestroyed())return;
+                    pictures.put(name+"|"+credit,pageData.art);
+                    if(autoplay)resolve(new NativeMusic(name,credit,pageData.duration,"").from(link),false);
+                    else{
+                        msg.setText(source+"  ·  Track");
+                        recording(name,credit,pageData.duration,"",link);
+                        row(body,button("Open "+source,()->listen("",link,source)),button("SoundBound ↗",()->soundbound(link)));
+                    }
+                });
+            }catch(Exception e){main.post(()->{
+                if(request!=epoch||isDestroyed())return;
+                if(autoplay)new AlertDialog.Builder(this).setTitle("Track details unavailable").setMessage("Could not verify the artist and length.").setPositiveButton("Open "+source,(d,i)->listen("",link,source)).setNegativeButton("Close",null).show();
+                else{msg.setText("Track details unavailable");row(body,button("Open "+source,()->listen("",link,source)));}
+            });}
+        });
+    }
     void recording(String name,String artist,long ms,String code,String link){
-        if(link.startsWith("https://gaana.com/")){
-            tile(name,"Gaana  ·  Service player",()->listen("",link,"Gaana"),"↗",()->soundbound(link));return;
+        if(link.startsWith("https://gaana.com/")&&ms==0){
+            tile(name,"Gaana  ·  Match audio",()->songPage(link,true),"↗",()->listen("",link,"Gaana"));return;
         }
-        Runnable playNow=()->resolve(new NativeMusic(name,artist,ms,link.startsWith("https://www.youtube.com/watch?v=")?"yt:"+Uri.parse(link).getQueryParameter("v"):code),false);
+        Runnable playNow=()->resolve(new NativeMusic(name,artist,ms,link.startsWith("https://www.youtube.com/watch?v=")?"yt:"+Uri.parse(link).getQueryParameter("v"):code).from(link),false);
         tile(name,artist+"  ·  "+SongRules.clock(ms>0?ms:-1),playNow,"▶",playNow);
         View result=body.getChildAt(body.getChildCount()-1);
         if(link.startsWith("https://www.jiosaavn.com/")){
@@ -694,11 +725,30 @@ public final class MusicActivity extends Activity {
             artwork(thumb,picture);
         }
         ((LinearLayout)result).addView(action("More options","⋮",()->new AlertDialog.Builder(this).setTitle(name)
-            .setItems(new String[]{"Open original listing","Spotify","JioSaavn","Gaana","Review audio & download","Preferred service","Send to SoundBound"},(d,i)->{
-                if(i==6)soundbound(link);else if(i==0)open(link);
+            .setItems(new String[]{"Open original listing","Spotify","JioSaavn","Gaana","Review audio & download","Preferred service","Send to SoundBound","Choose or forget library recording"},(d,i)->{
+                if(i==7)chooseFile(new NativeMusic(name,artist,ms,link.startsWith("https://www.youtube.com/watch?v=")?"yt:"+Uri.parse(link).getQueryParameter("v"):code).from(link));else if(i==6)soundbound(link);else if(i==0)open(link);
                 else if(i==4)match(name,artist,ms,code);
                 else listen(name+" "+artist,link.startsWith("https://open.spotify.com/")&&i==1?link:"",i==5?"":Listening.SERVICES[i-1]);
             }).show()));
+    }
+    private void chooseFile(NativeMusic pick){
+        List<MediaItem> library=collection();
+        List<String> names=new ArrayList<>();
+        for(MediaItem m:library)names.add(str(m.mediaMetadata.title)+"  ·  "+origin(m));
+        names.add("Forget saved choice");
+        int request=epoch;
+        new AlertDialog.Builder(this).setTitle("Choose a matching file").setItems(names.toArray(new String[0]),(d,i)->{
+            if(i==library.size()){prefs.edit().remove(pick.refKey()).apply();say("Saved choice cleared");return;}
+            String id=library.get(i).mediaId;
+            io.execute(()->{
+                long ms=NativeMusic.length(getApplicationContext(),id);
+                main.post(()->{
+                    if(request!=epoch||isDestroyed())return;
+                    if(!AudioRank.within(pick.ms,ms)){say("Duration does not match within two seconds.");return;}
+                    prefs.edit().putString(pick.refKey(),id).apply();resolve(pick,false);
+                });
+            });
+        }).show();
     }
     private void resolve(NativeMusic pick,boolean online){
         if(!ready()){say("Player connecting. Try again shortly.");return;}
@@ -717,7 +767,9 @@ public final class MusicActivity extends Activity {
             try{
                 if(online)result=pick.fetch(getApplicationContext());
                 else{
-                    if(pick.code==null||!pick.code.startsWith("yt:"))result=pick.local(getApplicationContext(),files);
+                    String chosen=prefs.getString(pick.refKey(),"");
+                    for(MediaItem f:files)if(f.mediaId.equals(chosen)&&AudioRank.within(pick.ms,NativeMusic.length(getApplicationContext(),chosen))){result=chosen;break;}
+                    if(result==null&&(pick.code==null||!pick.code.startsWith("yt:")))result=pick.local(getApplicationContext(),files);
                     if(result==null)result=pick.cached(getApplicationContext());
                 }
             }catch(Exception e){failure=true;}
@@ -728,6 +780,9 @@ public final class MusicActivity extends Activity {
                 if(uri!=null){
                     String image=pictures.get(pick.title+"|"+pick.artist);
                     if(image!=null&&!image.isEmpty())prefs.edit().putString("art:"+uri,image).apply();
+                    String provider=Listening.service(pick.reference);
+                    if(provider.isEmpty()&&!pick.reference.isEmpty())provider=Uri.parse(pick.reference).getHost();
+                    prefs.edit().putString("listing:"+uri,provider).apply();
                     MediaItem track=song(uri,pick.title,pick.artist,uri.startsWith("content:")?"On device":"YouTube · cached audio");
                     start(Collections.singletonList(track),0);
                     refresh();screen(6);
@@ -749,7 +804,7 @@ public final class MusicActivity extends Activity {
                         }).show();
                 }else new AlertDialog.Builder(this).setTitle(failed?"Couldn’t load verified audio":"No close studio match")
                     .setMessage("Playback hasn’t changed. Review other versions or add your own file.")
-                    .setNegativeButton("Close",null).setPositiveButton("Review versions",(d,i)->match(pick.title,pick.artist,pick.ms,pick.code)).show();
+                    .setNeutralButton("Choose file",(d,i)->chooseFile(pick)).setNegativeButton("Close",null).setPositiveButton("Review versions",(d,i)->match(pick.title,pick.artist,pick.ms,pick.code)).show();
             });
         });
     }
@@ -770,8 +825,7 @@ public final class MusicActivity extends Activity {
             String link=Listening.direct(query);
             if(!link.isEmpty()&&!Listening.service(link).equals("Spotify")){
                 if(!prefs.getBoolean("enabled:"+(Listening.service(link).equals("JioSaavn")?"Saavn":"Gaana"),true)){note("Source disabled in Settings");return;}
-                row(body,button("Send to SoundBound",()->soundbound(link)));
-                row(body,button("Listen on "+Listening.service(link),()->listen("",link,Listening.service(link))));
+                field.setText(link);field.setSelection(0);songPage(link,false);
                 return;
             }
             if(!link.isEmpty()&&(!prefs.getBoolean("paired",true)||!prefs.getBoolean("Spotify link",true))){note("Enable Spotify in Sources and select Spotify link.");return;}
@@ -805,7 +859,7 @@ public final class MusicActivity extends Activity {
             }else results(query,token,null);
         });
         body.removeView(field);LinearLayout top=box(true);flex(top,field);top.addView(action("Clear","×",()->{field.setText("");query="";epoch++;while(body.getChildCount()>3)body.removeViewAt(3);}));top.addView(go);body.addView(top,0);
-        for(String p:new String[]{"Local","Spotify link","YouTube","Saavn","Gaana","Deezer","Apple IN","Apple JP","Commons"})if((!p.equals("YouTube")&&!p.equals("Spotify link")||prefs.getBoolean("paired",true))&&prefs.getBoolean("enabled:"+p,true)){
+        for(String p:new String[]{"Local","Spotify link","YouTube","Saavn","Gaana","Deezer","Audius","Apple IN","Apple JP","Commons"})if((!p.equals("YouTube")&&!p.equals("Spotify link")||prefs.getBoolean("paired",true))&&prefs.getBoolean("enabled:"+p,true)){
             Button chip=button(p,()->{});chip.setSelected(prefs.getBoolean(p,true));paintChip(chip);
             chip.setOnClickListener(v->{chip.setSelected(!chip.isSelected());paintChip(chip);prefs.edit().putBoolean(p,chip.isSelected()).apply();if(field.length()>1)go.performClick();});
             filters.addView(chip);
@@ -842,7 +896,7 @@ public final class MusicActivity extends Activity {
             if(Arrays.stream(q.split("\\s+")).allMatch(meta::contains)){trackTile(m);local++;}
         }
         int requests=0;
-        for(String p:providers)if((!p.equals("Gaana")||category.equals("All")||category.equals("Songs"))&&(!p.equals("YouTube")||prefs.getBoolean("paired",true)&&!category.equals("Albums"))&&prefs.getBoolean("enabled:"+p,true)&&prefs.getBoolean(p,true)&&(!p.equals("Commons")||category.equals("All")||category.equals("Songs"))){
+        for(String p:providers)if((!(p.equals("Gaana")||p.equals("Audius"))||category.equals("All")||category.equals("Songs"))&&(!p.equals("YouTube")||prefs.getBoolean("paired",true)&&!category.equals("Albums"))&&prefs.getBoolean("enabled:"+p,true)&&prefs.getBoolean(p,true)&&(!p.equals("Commons")||category.equals("All")||category.equals("Songs"))){
             requests++;TextView label=text(p+"  ·  Searching…",16,accent);body.addView(label);
             io.execute(()->{
                 try{
@@ -862,8 +916,8 @@ public final class MusicActivity extends Activity {
                         }
                         for(MusicSearch.Hit h:hits){
                             if(!h.stream.isEmpty()){
-                                MediaItem m=song(h.stream,h.title,"","Wikimedia Commons");
-                                tile(h.title,"Commons  ·  Tap to play",()->{start(Collections.singletonList(m),0);refresh();screen(6);},"•••",()->
+                                MediaItem m=song(h.stream,h.title,h.artist,p.equals("Commons")?"Wikimedia Commons":p);
+                                tile(h.title,(h.artist.isEmpty()?p:h.artist+"  ·  "+p)+"  ·  Tap to play",()->{start(Collections.singletonList(m),0);refresh();screen(6);},"•••",()->
                                     new AlertDialog.Builder(this).setItems(new String[]{"Add to queue","View source & licence"},(d,i)->{if(i==0)enqueue(m);else open(h.link);}).show());
                             }else{
                                 pictures.put(h.title+"|"+h.artist,h.art);recording(h.title,h.artist,h.duration,"",h.link);

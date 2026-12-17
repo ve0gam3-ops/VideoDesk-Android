@@ -21,7 +21,7 @@ final class MusicSearch {
     }
     static String get(String address)throws IOException{
         URL url=new URL(address);
-        if(!"https".equals(url.getProtocol())||!Arrays.asList("itunes.apple.com","www.jiosaavn.com","gaana.com","api.deezer.com","lrclib.net","commons.wikimedia.org","open.spotify.com").contains(url.getHost()))throw new IOException();
+        if(!"https".equals(url.getProtocol())||!Arrays.asList("api.audius.co","itunes.apple.com","www.jiosaavn.com","gaana.com","api.deezer.com","lrclib.net","commons.wikimedia.org","open.spotify.com").contains(url.getHost()))throw new IOException();
         HttpURLConnection c=(HttpURLConnection)url.openConnection();
         try{
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(12000);
@@ -40,7 +40,9 @@ final class MusicSearch {
     static String plain(String s){return android.text.Html.fromHtml(s,android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim();}
     static List<Hit> search(String source,String q)throws Exception{
         List<Hit> hits=new ArrayList<>();
-        if(source.equals("Saavn")){
+        if(source.equals("Audius")){
+            return publicTracks(new JSONObject(get("https://api.audius.co/v1/tracks/search?query="+Uri.encode(q)+"&limit=12&app_name=VideoDesk")).getJSONArray("data"));
+        }else if(source.equals("Saavn")){
             JSONArray rows=new JSONObject(get("https://www.jiosaavn.com/api.php?__call=search.getResults&q="+Uri.encode(q)+"&_format=json&_marker=0&api_version=4&ctx=web6dot0")).getJSONArray("results");
             for(int i=0;i<rows.length()&&hits.size()<12;i++){
                 JSONObject song=rows.getJSONObject(i),more=song.optJSONObject("more_info");
@@ -97,6 +99,18 @@ final class MusicSearch {
             }
         }
         return hits;
+    }
+    static List<Hit> publicTracks(JSONArray data){
+        List<Hit> out=new ArrayList<>();
+        for(int i=0;i<data.length();i++){
+            JSONObject o=data.optJSONObject(i);
+            if(o==null||!o.optBoolean("is_streamable",false)||o.optBoolean("is_stream_gated")||o.optBoolean("is_unlisted")||o.optBoolean("is_delete")||!o.isNull("stream_conditions"))continue;
+            String id=o.optString("id"),title=o.optString("title"),path=o.optString("permalink");
+            JSONObject owner=o.optJSONObject("user");
+            if(owner==null||title.isEmpty()||!id.matches("[A-Za-z0-9_-]{1,50}")||!path.startsWith("/")||path.startsWith("//"))continue;
+            out.add(new Hit(title,owner.optString("name"),"Audius",o.optLong("duration")*1000L,"https://audius.co"+path,"https://api.audius.co/v1/tracks/"+id+"/stream?app_name=VideoDesk"));
+        }
+        return out;
     }
     static String lyrics(String title,String artist,long ms)throws Exception{
         String url="https://lrclib.net/api/search?track_name="+Uri.encode(title)+"&artist_name="+Uri.encode(artist);

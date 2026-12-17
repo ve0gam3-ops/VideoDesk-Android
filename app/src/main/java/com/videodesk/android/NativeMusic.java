@@ -13,6 +13,11 @@ final class NativeMusic {
     final String title,artist,code,job=UUID.randomUUID().toString();
     final long ms;
     volatile boolean stopped;
+    String reference="",resolved="";
+    NativeMusic from(String source){reference=source;return this;}
+    String refKey(){
+        return "route:"+UUID.nameUUIDFromBytes((title+"\n"+artist+"\n"+ms+"\n"+code).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+    }
     NativeMusic(String t,String a,long duration,String isrc){title=t;artist=a;ms=duration;code=isrc;}
     void cancel(){
         stopped=true;
@@ -66,11 +71,14 @@ final class NativeMusic {
         }
         return out;
     }
-    private String source(String t,String a)throws Exception{
-        YoutubeDLRequest r=new YoutubeDLRequest("ytsearch20:\""+t.replace("\""," ")+"\" \"Provided to YouTube\"");
+    private List<String> sources(String t,String a,boolean broad)throws Exception{
+        YoutubeDLRequest r=new YoutubeDLRequest(broad?"ytsearch12:"+t+" "+a:"ytsearch20:\""+t.replace("\""," ")+"\" \"Provided to YouTube\"");
         r.addOption("--flat-playlist");r.addOption("--skip-download");r.addOption("--dump-single-json");
         JSONArray items=new JSONObject(run(r).trim()).getJSONArray("entries");
-        int best=0;String id=null;
+        return rank(items,t,a,ms,code);
+    }
+    static List<String> rank(JSONArray items,String t,String a,long ms,String code){
+        Map<String,Integer> scores=new LinkedHashMap<>();
         for(int i=0;i<items.length();i++){
             JSONObject o=items.optJSONObject(i);
             if(o==null||o.optBoolean("is_live")||!o.optString("id").matches("[\\w-]{11}")||AudioRank.identity(code,o.optString("isrc"))<0)continue;
@@ -79,19 +87,40 @@ final class NativeMusic {
                 int evidence=MatchPolicy.rank(t,a,ms,o.optString("title"),o.optString("channel"),o.optInt("duration")*1000L,3);
                 score=score*100000+evidence;
             }
-            if(score>best){id=o.getString("id");best=score;}
+            if(score>0)scores.merge(o.optString("id"),score,Math::max);
         }
-        return id;
+        List<String> choices=new ArrayList<>(scores.keySet());
+        choices.sort((l,r)->Integer.compare(scores.get(r),scores.get(l)));
+        return choices;
     }
     String fetch(Context c)throws Exception{
         if(ms<=0||artist.trim().isEmpty())return null;
         MainActivity.prepareEngine(c);
-        String id=code!=null&&code.matches("yt:[A-Za-z0-9_-]{11}")?code.substring(3):source(title,artist);
-        if(id==null&&!stopped){
-            String alias=AudioRank.alias(title,artist,ms);
-            if(alias!=null)id=source(alias,artist);
+        boolean direct=code!=null&&code.matches("yt:[A-Za-z0-9_-]{11}");
+        String alias=AudioRank.alias(title,artist,ms);
+        Set<String> tried=new HashSet<>();
+        Exception failure=null;
+        for(int round=0;round<(direct?1:3)&&!stopped;round++){
+            if(round==1&&alias==null)continue;
+            List<String> ids;
+            try{ids=direct?Collections.singletonList(code.substring(3)):sources(round==1?alias:title,artist,round==2);}
+            catch(Exception error){failure=error;continue;}
+            for(String id:ids){
+                if(stopped||tried.size()>=3)break;
+                if(!tried.add(id))continue;
+                try{
+                    String uri=load(c,id);
+                    resolved="https://www.youtube.com/watch?v="+id;
+                    c.getSharedPreferences("music_v2",0).edit().putString("audio:"+uri,resolved).apply();
+                    return uri;
+                }catch(Exception e){failure=e;}
+            }
+            if(tried.size()>=3)break;
         }
-        if(id==null||stopped)return null;
+        if(failure!=null)throw failure;
+        return null;
+    }
+    private String load(Context c,String id)throws Exception{
         File temp=new File(c.getCacheDir(),job+".audio");
         try{
             YoutubeDLRequest r=new YoutubeDLRequest("https://www.youtube.com/watch?v="+id);

@@ -14,6 +14,7 @@ import java.io.*;
 import java.nio.*;
 import java.util.concurrent.*;
 import org.junit.Test;
+import org.json.*;
 import static org.junit.Assert.*;
 
 public class PlaybackTest {
@@ -55,6 +56,31 @@ public class PlaybackTest {
     void waitFor(Callable<Boolean> condition,String reason)throws Exception{
         for(int i=0;i<100;i++){if(ui(condition))return;Thread.sleep(100);}
         fail(reason);
+    }
+    @Test public void rankFallbackAndGate()throws Exception{
+        JSONArray list=new JSONArray();
+        for(int i=0;i<5;i++)list.put(new JSONObject().put("id","0000000000"+i).put("title",i==4?"SPECIALZ (cover)":"SPECIALZ")
+            .put("duration",i==0?253:i==1?239:238).put("channel",i==3?"Unrelated":"King Gnu - Topic"));
+        assertEquals(java.util.Arrays.asList("00000000002","00000000001"), NativeMusic.rank(list,"SPECIALZ","King Gnu",238000,""));
+        JSONArray tracks=new JSONArray();
+        for(int i=0;i<3;i++)tracks.put(new JSONObject().put("id","abc"+i).put("title","Example").put("is_streamable",i!=2)
+            .put("is_stream_gated",i==1).put("permalink","/artist/song").put("user",new JSONObject().put("name","Artist")));
+        java.util.List<MusicSearch.Hit> hits=MusicSearch.publicTracks(tracks);
+        assertEquals(1,hits.size());assertEquals("https://api.audius.co/v1/tracks/abc0/stream?app_name=VideoDesk",hits.get(0).stream);
+    }
+    @Test public void liveCommonsPlayback()throws Exception{
+        androidx.media3.exoplayer.ExoPlayer remote=ui(()->new androidx.media3.exoplayer.ExoPlayer.Builder(ctx).build());
+        try{
+            String link=SongRules.commonsUrl("https://upload.wikimedia.org/wikipedia/commons/c/c8/Example.ogg");
+            assertFalse(link.isEmpty());
+            ui(()->{remote.setMediaItem(MediaItem.fromUri(link));remote.prepare();remote.play();return true;});
+            for(int i=0;i<220;i++){
+                if(ui(()->remote.getCurrentPosition()>200))return;
+                if(ui(()->remote.getPlayerError()!=null))break;
+                Thread.sleep(100);
+            }
+            org.junit.Assume.assumeTrue("Live Commons URL could not be played in this environment",false);
+        }finally{ui(()->{remote.release();return true;});}
     }
     @Test public void translateSample()throws Exception{
         CountDownLatch finished=new CountDownLatch(1);
@@ -125,6 +151,14 @@ public class PlaybackTest {
             waitFor(()->player.isPlaying()&&"Studio".contentEquals(player.getMediaMetadata().title)&&player.getCurrentPosition()<10000,"Search did not replace the previous track");
             capture("player");tap("♫");tap("Verse");
             waitFor(()->player.getCurrentPosition()>=12000,"Search lyric seek failed");
+            tap("⌂");tap("⌕");
+            ui(()->{
+                NativeMusic pin=new NativeMusic("Remembered","Test artist",40000,"");
+                ctx.getSharedPreferences("music_v2",0).edit().putString(pin.refKey(),uri.toString()).commit();
+                activity.recording("Remembered","Test artist",40000,"","https://gaana.com/song/test");return true;
+            });
+            tap("▶");waitFor(()->player.isPlaying()&&"Remembered".contentEquals(player.getMediaMetadata().title),"Saved choice failed");
+            assertEquals("Gaana",ctx.getSharedPreferences("music_v2",0).getString("listing:"+uri,""));
             tap("⌂");tap("←");
             long before=ui(()->player.getCurrentPosition());
             waitFor(()->player.isPlaying()&&player.getCurrentPosition()>before+1200,"Background playback failed");

@@ -37,6 +37,14 @@ jobs:
           javac --release 8 -cp /tmp/vd-classes -d /tmp/vd-classes "$P/Listening.java" "$P/SongRules.java" validation/SongRulesTest.java
           javac --release 8 -d /tmp/vd-classes "$P/MatchPolicy.java" validation/MatchPolicyTest.java
           java -cp /tmp/vd-classes com.videodesk.android.MatchPolicyTest validation/decisions.csv
+          javac -d /tmp/vd-classes "$P/SongPage.java" validation/SongPageTest.java
+          java -cp /tmp/vd-classes com.videodesk.android.SongPageTest
+          if curl -fsS --max-time 20 https://gaana.com/song/specialz -o "$RUNNER_TEMP/gaana" && curl -fsS --max-time 20 https://www.jiosaavn.com/song/specialz-from-jujutsu-kaisen-piano-version/LwotewRRYkI -o "$RUNNER_TEMP/saavn"; then
+            echo "Checking live song pages"
+            java -cp /tmp/vd-classes com.videodesk.android.SongPageTest "$RUNNER_TEMP/gaana" "$RUNNER_TEMP/saavn"
+          else
+            echo "Live page check unavailable"
+          fi
           java -cp /tmp/vd-classes com.videodesk.android.SongRulesTest
           java -cp /tmp/vd-classes com.videodesk.android.MatchingSmoke
           java -cp /tmp/vd-classes com.videodesk.android.AudioRankTest
@@ -99,7 +107,7 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '22'
+          VD_VERSION_CODE: '23'
           VD_VERSION_NAME: '2.1.0'
         run: |
           set -euo pipefail
@@ -124,7 +132,7 @@ jobs:
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='22' versionName='2.1.0'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='23' versionName='2.1.0'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
