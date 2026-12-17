@@ -11,7 +11,7 @@ jobs:
     steps:
       - run: |
           curl -fLsS 'https://docs.cloud.google.com/static/translate/images/google-translate-attribution.zip' -o badges.zip && sha256sum badges.zip && unzip -l badges.zip | head -40
-          for url in https://gaana.com/search/SPECIALZ https://www.jiosaavn.com/search/SPECIALZ https://open.spotify.com/embed/track/6pv2nnWVOXg6Vn6fJyeifT; do
+          for url in https://www.jiosaavn.com/search/hello https://www.jiosaavn.com/search/song/SPECIALZ https://www.jiosaavn.com/search/songs/SPECIALZ https://www.jiosaavn.com/ https://www.jiosaavn.com/search/SPECIALZ%20King%20Gnu https://open.spotify.com/search/SPECIALZ ; do
             curl -LsS --max-time 10 "$url" -o page -w 'Page %{http_code} %{url_effective}\n' || continue
             grep -oE '<title[^>]*>[^<]+' page | cut -c1-100 || true
           done
