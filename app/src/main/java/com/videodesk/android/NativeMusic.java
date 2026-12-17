@@ -75,6 +75,10 @@ final class NativeMusic {
             JSONObject o=items.optJSONObject(i);
             if(o==null||o.optBoolean("is_live")||!o.optString("id").matches("[\\w-]{11}")||AudioRank.identity(code,o.optString("isrc"))<0)continue;
             int score=AudioRank.score(t,a,ms,o.optString("title"),o.optString("channel"),o.optInt("duration"));
+            if(score>0){
+                int evidence=MatchPolicy.rank(t,a,ms,o.optString("title"),o.optString("channel"),o.optInt("duration")*1000L,3);
+                score=score*100000+evidence;
+            }
             if(score>best){id=o.getString("id");best=score;}
         }
         return id;

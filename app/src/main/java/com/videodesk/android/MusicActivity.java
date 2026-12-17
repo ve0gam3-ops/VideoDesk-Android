@@ -54,12 +54,19 @@ public final class MusicActivity extends Activity {
     }
     private void switchRow(String name,String key,boolean initial,Runnable refresh){
         LinearLayout r=box(true);r.setBackground(shade(panel));r.setPadding(dp(8),dp(10),dp(8),dp(10));
-        flex(r,text(name,17,ink));Switch sw=new Switch(this);sw.setContentDescription(name);
+        if(page==7){
+            TextView logo=text(name.substring(0,1),16,Color.WHITE);
+            logo.setBackground(border(0xff000000|Color.HSVToColor(new float[]{Math.abs(name.hashCode()%360),.74f,.73f}),0));
+            logo.setGravity(Gravity.CENTER);r.addView(logo,new LinearLayout.LayoutParams(dp(34),dp(34)));
+            LinearLayout label=box(false);label.addView(text(name,17,ink));
+            String kind=name.equals("Spotify")?"Track links":name.equals("YouTube")?"Search and matching":name.equals("Commons")?"Direct audio":name.equals("LRCLIB")?"Synced lyrics":name.equals("Gaana")||name.equals("Saavn")?"Search and service player":"Catalogue";
+            label.addView(text(kind,12,muted));flex(r,label);
+        }else flex(r,text(name,17,ink));Switch sw=new Switch(this);sw.setContentDescription(name);
         sw.setChecked(prefs.getBoolean(key,initial));
         sw.setTrackDrawable(border(accent,0));GradientDrawable knob=border(bg,0);knob.setSize(dp(24),dp(24));sw.setThumbDrawable(new android.graphics.drawable.InsetDrawable(knob,dp(3)));sw.setSwitchMinWidth(dp(54));sw.setSplitTrack(false);sw.setTrackTintList(new android.content.res.ColorStateList(new int[][]{{android.R.attr.state_checked},{}},new int[]{accent,0x554f5562}));
         sw.setThumbTintList(android.content.res.ColorStateList.valueOf(bg));sw.setMinHeight(dp(42));
         sw.setOnCheckedChangeListener((v,on)->{prefs.edit().putBoolean(key,on).apply();refresh.run();});
-        r.addView(sw);r.setOnClickListener(v->sw.toggle());body.addView(r);
+        r.addView(sw);r.setOnClickListener(v->sw.toggle());LinearLayout.LayoutParams params=new LinearLayout.LayoutParams(-1,-2);params.bottomMargin=dp(5);body.addView(r,params);
     }
     private void settings(){
         tile("Extensions","Choose music and lyrics sources",()->show(7),"›",()->show(7));
@@ -68,14 +75,32 @@ public final class MusicActivity extends Activity {
         tile("My files","Add music from your device",this::pick,"＋",this::pick);
         note("Video Desk  ·  2.1.0");
     }
+    private boolean repositories;
+    private void soundbound(String link){
+        Intent launch=new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER).setPackage("in.shabinder.soundbound");
+        if(!link.isEmpty())launch=new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,link).setPackage("in.shabinder.soundbound");
+        try{startActivity(launch);if(ready())player.pause();}
+        catch(ActivityNotFoundException e){info("SoundBound unavailable","Install SoundBound separately to use its own provider repository.");}
+    }
     private void sources(){
-        body.addView(text("Extensions",19,accent));
+        Button repos=button("Repositories",()->{repositories=true;show(7);});
+        Button extensions=button("Extensions",()->{repositories=false;show(7);});
+        (repositories?repos:extensions).setTextColor(accent);
+        row(body,repos,extensions);
+        if(repositories){
+            tile("Video Desk","Built-in sources",()->{repositories=false;show(7);},"›",()->{repositories=false;show(7);});
+            tile("SoundBound","External app  ·  34 catalogue entries",()->soundbound(""),"Open",()->soundbound(""));
+            note("The following entries belong to SoundBound 0.40.81 sources. Open SoundBound to manage them there.");
+            for(String name:"Spotify|YouTube|Saavn|Gaana|Navidrome|Plex|SoundCloud|Deezer|Jellyfin|Slskd|Apple Music|Qobuz|Tidal|Amazon Music|Monochrome|Bandcamp|Audius|Jamendo|Netease Lyrics|Genius|ListenBrainz|Kuwo Lyrics|TTML Lyrics|Shazam|KuGou Lyrics|Odesli|Musixmatch|QQ Music Lyrics|Google Translate|Last.fm|AcoustID|Discord Presence|LRCLIB|PetitLyrics".split("[|]"))body.addView(text(name,16,muted));
+            return;
+        }
+        
         switchRow("Spotify","paired",true,()->show(7));
         switchRow("YouTube","paired",true,()->show(7));
-        note("Linked for Spotify track lookup and YouTube matching.");
+
         for(String p:providers)if(!p.equals("YouTube"))switchRow(p,"enabled:"+p,true,()->{});
         switchRow("LRCLIB","lrclib",true,()->{});
-        note("Apple lists recordings. Commons supplies audio. JioSaavn and Gaana links open in the service player.");
+        note("Spotify links and YouTube matching switch together. Saavn and Gaana use service players. Apple and Deezer provide catalogue results.");
     }
     private void preferences(){
         if(page==8){
@@ -172,15 +197,21 @@ public final class MusicActivity extends Activity {
     }
     private void full(){
         MediaItem m=item();if(m==null){note("Choose a song to play.");return;}
-        int side=Math.max(dp(145),Math.min(getResources().getDisplayMetrics().widthPixels*81/100,getResources().getDisplayMetrics().heightPixels-dp(405)));
+        int side=Math.max(dp(145),Math.min(getResources().getDisplayMetrics().widthPixels*81/100,getResources().getDisplayMetrics().heightPixels-dp(447)));
         art=new ImageView(this);art.setScaleType(ImageView.ScaleType.CENTER_CROP);art.setBackground(shade(panel));art.setClipToOutline(true);
         art.setImageDrawable(cover.getDrawable());art.setOnClickListener(v->show(3));
         LinearLayout.LayoutParams square=new LinearLayout.LayoutParams(side,side);square.gravity=Gravity.CENTER_HORIZONTAL;body.addView(art,square);
         LinearLayout actions=box(true);actions.setGravity(Gravity.CENTER);
         actions.addView(action("Add to playlist","☷⁺",()->playlist(m)));actions.addView(action("Sleep timer","☾",this::timer));
         actions.addView(action("Lyrics","♫",()->show(3)));actions.addView(action("Equalizer","▥",this::equalizer));body.addView(actions);
-        View divider=new View(this);divider.setBackgroundColor(blue);body.addView(divider,new LinearLayout.LayoutParams(-1,dp(2)));
-        LinearLayout name=box(true);flex(name,text(str(m.mediaMetadata.title),23,ink));
+        View divider=new View(this){
+            final Paint edge=new Paint(Paint.ANTI_ALIAS_FLAG);
+            @Override protected void onDraw(Canvas c){
+                edge.setColor(blue);edge.setStrokeWidth(dp(1));float l=getWidth()*.095f,r=getWidth()-l,y=dp(11);
+                c.drawLine(l,y,r,y,edge);c.drawLine(l,y,l+dp(30),0,edge);c.drawLine(r,y,r-dp(30),0,edge);
+            }
+        };body.addView(divider,new LinearLayout.LayoutParams(-1,dp(25)));
+        LinearLayout name=box(true);TextView nameText=text(str(m.mediaMetadata.title),23,ink);nameText.setSingleLine();nameText.setEllipsize(android.text.TextUtils.TruncateAt.END);flex(name,nameText);
         name.addView(action("Share","↗",()->startActivity(Intent.createChooser(new Intent(Intent.ACTION_SEND).setType("text/plain").putExtra(Intent.EXTRA_TEXT,m.mediaMetadata.title+" · "+m.mediaMetadata.artist),"Share song"))));
         bigHeart=action("Favourite",heart.getText().toString(),this::toggleFavourite);name.addView(bigHeart);body.addView(name);
         LinearLayout artist=box(true);flex(artist,text(str(m.mediaMetadata.artist).isEmpty()?origin(m):str(m.mediaMetadata.artist),15,muted));
@@ -191,8 +222,8 @@ public final class MusicActivity extends Activity {
             action("Previous","Ⅰ◀",()->player.seekToPrevious()),bigPlay,action("Next","▶Ⅰ",()->player.seekToNextMediaItem()),
             action("Shuffle","⤨",()->{player.setShuffleModeEnabled(!player.getShuffleModeEnabled());say(player.getShuffleModeEnabled()?"Shuffle on":"Shuffle off");}));
         LinearLayout foot=box(true);foot.setPadding(0,dp(22),0,dp(8));
-        foot.addView(action("Queue","☷",()->show(2)));Button lib=button("Go to library",()->show(0));lib.setBackground(border(0,blue));flex(foot,lib);
-        foot.addView(action("Download","↓",()->saveTrack(m)));body.addView(foot);
+        Button queueButton=action("Queue","☷",()->show(2));queueButton.setBackground(border(0,blue));foot.addView(queueButton);Button lib=button("Go to library",()->show(0));lib.setBackground(border(0,blue));flex(foot,lib);
+        Button saveButton=action("Download","↓",()->saveTrack(m));saveButton.setBackground(border(0,blue));foot.addView(saveButton);body.addView(foot);
     }
     private void saveTrack(MediaItem m){
         if(!m.mediaId.startsWith("file:")){
@@ -226,7 +257,7 @@ public final class MusicActivity extends Activity {
     private SharedPreferences prefs;
     private LinearLayout body,tabs,verses,card;
     private ScrollView scroll;
-    private TextView title,credit,time,source,offset;
+    private TextView title,credit,time,elapsedTotal,offset;
     private Button play,heart;
     private ImageView cover;
     private LineTranslator translator;
@@ -238,7 +269,7 @@ public final class MusicActivity extends Activity {
     private String current="",pending="",query="",exportText="";
     private List<SongRules.Line> lines=Collections.emptyList();
     private final String[] sections={"Library","Search","Queue","Lyrics","Music","Settings","Player","Sources","Playback","Download"};
-    private final String[] providers={"YouTube","Apple IN","Apple JP","Commons"};
+    private final String[] providers={"YouTube","Saavn","Gaana","Deezer","Apple IN","Apple JP","Commons"};
     private int dp(int n){return Math.round(n*getResources().getDisplayMetrics().density);}
     private LinearLayout box(boolean horizontal){
         LinearLayout v=new LinearLayout(this);
@@ -312,7 +343,17 @@ public final class MusicActivity extends Activity {
         for(TextView t:new TextView[]{title,credit}){t.setSingleLine();t.setEllipsize(android.text.TextUtils.TruncateAt.END);names.addView(t);}
         names.setOnClickListener(v->screen(6));flex(now,names);
         heart.setBackgroundColor(0);now.addView(heart);card.addView(now);
-        bar=box(true);seek=new SeekBar(this);seek.setMax(10000);
+        bar=box(false);seek=new SeekBar(this){
+            final Paint line=new Paint(Paint.ANTI_ALIAS_FLAG);
+            final Path wave=new Path();
+            @Override protected synchronized void onDraw(Canvas c){
+                float l=dp(16),r=getWidth()-l,mid=getHeight()/2f,x=l+(r-l)*getProgress()/getMax();
+                line.setStyle(Paint.Style.STROKE);line.setStrokeCap(Paint.Cap.ROUND);line.setStrokeWidth(dp(4));line.setColor(0xff363636);
+                c.drawLine(l,mid,r,mid,line);line.setColor(blue);wave.reset();wave.moveTo(l,mid);
+                for(float i=l;i<=x;i+=2)wave.lineTo(i,mid+(float)Math.sin((i-l)/dp(5))*dp(2));
+                c.drawPath(wave,line);line.setStyle(Paint.Style.FILL);c.drawCircle(x,mid,dp(10),line);
+            }
+        };seek.setMax(10000);
         seek.setProgressTintList(android.content.res.ColorStateList.valueOf(0xff5895ff));
         seek.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener(){
             public void onStartTrackingTouch(SeekBar s){dragging=true;}
@@ -324,10 +365,12 @@ public final class MusicActivity extends Activity {
                 dragging=false;
             }
         });
-        flex(bar,seek);time=text("",12,muted);seek.setThumbTintList(android.content.res.ColorStateList.valueOf(blue));bar.addView(time);card.addView(bar);
+        bar.setPadding(dp(14),0,dp(14),0);bar.addView(seek,new LinearLayout.LayoutParams(-1,dp(42)));
+        time=text("",12,muted);elapsedTotal=text("",12,muted);elapsedTotal.setGravity(Gravity.END);
+        row(bar,time,elapsedTotal);card.addView(bar);
         play=button("Play",()->{if(!ready())return;if(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED)player.pause();
             else{if(player.getPlaybackState()==Player.STATE_ENDED)player.seekTo(0);player.prepare();player.play();}});
-        play.setBackgroundColor(0);play.setTextColor(Color.WHITE);
+        play.setTypeface(Typeface.DEFAULT);play.setTextSize(20);play.setBackgroundColor(0);play.setTextColor(Color.WHITE);
         now.addView(play);bar.setVisibility(View.GONE);
         progressLine=new ProgressBar(this,null,android.R.attr.progressBarStyleHorizontal);progressLine.setMax(10000);
         progressLine.setProgressTintList(android.content.res.ColorStateList.valueOf(blue));card.addView(progressLine,new LinearLayout.LayoutParams(-1,dp(3)));
@@ -376,9 +419,10 @@ public final class MusicActivity extends Activity {
             seek.setEnabled(duration>0&&player.isCurrentMediaItemSeekable());
             seek.setProgress(duration>0?(int)(pos*10000/duration):0);
             progressLine.setProgress(seek.getProgress());
-            time.setText(SongRules.clock(pos)+" / "+SongRules.clock(duration));
+            time.setText(SongRules.clock(pos));elapsedTotal.setText(SongRules.clock(duration));
         }
-        play.setText(player.getPlaybackState()==Player.STATE_BUFFERING?"Loading…":player.getPlaybackState()==Player.STATE_ENDED?"Replay":player.getPlayWhenReady()?"Pause":"Play");
+        play.setContentDescription(player.getPlaybackState()==Player.STATE_BUFFERING?"Loading…":player.getPlaybackState()==Player.STATE_ENDED?"Replay":player.getPlayWhenReady()?"Pause":"Play");
+        play.setText(player.getPlayWhenReady()&&player.getPlaybackState()!=Player.STATE_ENDED?"Ⅱ":"▶");
         if(page==6&&bigPlay!=null){
             bigPlay.setText(player.isPlaying()?"Ⅱ":"▶");bigHeart.setText(heart.getText());art.setImageDrawable(cover.getDrawable());badge.setText("Info");
             for(Tracks.Group g:player.getCurrentTracks().getGroups())if(g.getType()==C.TRACK_TYPE_AUDIO)
@@ -395,7 +439,7 @@ public final class MusicActivity extends Activity {
             try{
                 if(image!=cover&&epoch!=token)return;
                 java.net.URL u=new java.net.URL(url);
-                if(!u.getProtocol().equals("https")||(!u.getHost().endsWith(".mzstatic.com")&&!u.getHost().equals("i.ytimg.com")))return;
+                if(!u.getProtocol().equals("https")||(!u.getHost().endsWith(".mzstatic.com")&&!u.getHost().equals("i.ytimg.com")&&!u.getHost().equals("c.saavncdn.com")&&!u.getHost().endsWith(".dzcdn.net")))return;
                 java.net.HttpURLConnection c=(java.net.HttpURLConnection)u.openConnection();
                 c.setInstanceFollowRedirects(false);c.setConnectTimeout(4000);c.setReadTimeout(5000);
                 try(InputStream in=c.getInputStream()){
@@ -634,9 +678,15 @@ public final class MusicActivity extends Activity {
         progress=null;
     }
     void recording(String name,String artist,long ms,String code,String link){
+        if(link.startsWith("https://gaana.com/")){
+            tile(name,"Gaana  ·  Service player",()->listen("",link,"Gaana"),"↗",()->soundbound(link));return;
+        }
         Runnable playNow=()->resolve(new NativeMusic(name,artist,ms,link.startsWith("https://www.youtube.com/watch?v=")?"yt:"+Uri.parse(link).getQueryParameter("v"):code),false);
         tile(name,artist+"  ·  "+SongRules.clock(ms>0?ms:-1),playNow,"▶",playNow);
         View result=body.getChildAt(body.getChildCount()-1);
+        if(link.startsWith("https://www.jiosaavn.com/")){
+            ((LinearLayout)result).addView(action("Play in JioSaavn","↗",()->listen("",link,"JioSaavn")));
+        }
         String picture=pictures.get(name+"|"+artist);
         if(picture!=null&&!picture.isEmpty()){
             ImageView thumb=new ImageView(this);thumb.setScaleType(ImageView.ScaleType.CENTER_CROP);
@@ -644,8 +694,8 @@ public final class MusicActivity extends Activity {
             artwork(thumb,picture);
         }
         ((LinearLayout)result).addView(action("More options","⋮",()->new AlertDialog.Builder(this).setTitle(name)
-            .setItems(new String[]{"Open original listing","Spotify","JioSaavn","Gaana","Review audio & download","Preferred service"},(d,i)->{
-                if(i==0)open(link);
+            .setItems(new String[]{"Open original listing","Spotify","JioSaavn","Gaana","Review audio & download","Preferred service","Send to SoundBound"},(d,i)->{
+                if(i==6)soundbound(link);else if(i==0)open(link);
                 else if(i==4)match(name,artist,ms,code);
                 else listen(name+" "+artist,link.startsWith("https://open.spotify.com/")&&i==1?link:"",i==5?"":Listening.SERVICES[i-1]);
             }).show()));
@@ -719,6 +769,8 @@ public final class MusicActivity extends Activity {
             if(query.equals("..")||query.equals(".")){field.setError("Enter a song title");return;}
             String link=Listening.direct(query);
             if(!link.isEmpty()&&!Listening.service(link).equals("Spotify")){
+                if(!prefs.getBoolean("enabled:"+(Listening.service(link).equals("JioSaavn")?"Saavn":"Gaana"),true)){note("Source disabled in Settings");return;}
+                row(body,button("Send to SoundBound",()->soundbound(link)));
                 row(body,button("Listen on "+Listening.service(link),()->listen("",link,Listening.service(link))));
                 return;
             }
@@ -737,7 +789,7 @@ public final class MusicActivity extends Activity {
                                 }}catch(Exception ignored){}
                             });
                             recording(ref.title,ref.artist,ref.durationMs,ref.isrc,link);
-                            row(body,button("Other versions",()->results(ref.title+" "+ref.artist,token,ref)));
+                            row(body,button("Other versions",()->results(ref.title+" "+ref.artist,token,ref)),button("SoundBound ↗",()->soundbound(link)));
                         }});
                     }catch(Exception ex){main.post(()->{if(token==epoch){
                         msg.setText("Spotify metadata unavailable. Try manual matching.");
@@ -753,7 +805,7 @@ public final class MusicActivity extends Activity {
             }else results(query,token,null);
         });
         body.removeView(field);LinearLayout top=box(true);flex(top,field);top.addView(action("Clear","×",()->{field.setText("");query="";epoch++;while(body.getChildCount()>3)body.removeViewAt(3);}));top.addView(go);body.addView(top,0);
-        for(String p:new String[]{"Local","Spotify link","YouTube","Apple IN","Apple JP","Commons"})if((!p.equals("YouTube")&&!p.equals("Spotify link")||prefs.getBoolean("paired",true))&&prefs.getBoolean("enabled:"+p,true)){
+        for(String p:new String[]{"Local","Spotify link","YouTube","Saavn","Gaana","Deezer","Apple IN","Apple JP","Commons"})if((!p.equals("YouTube")&&!p.equals("Spotify link")||prefs.getBoolean("paired",true))&&prefs.getBoolean("enabled:"+p,true)){
             Button chip=button(p,()->{});chip.setSelected(prefs.getBoolean(p,true));paintChip(chip);
             chip.setOnClickListener(v->{chip.setSelected(!chip.isSelected());paintChip(chip);prefs.edit().putBoolean(p,chip.isSelected()).apply();if(field.length()>1)go.performClick();});
             filters.addView(chip);
@@ -776,31 +828,37 @@ public final class MusicActivity extends Activity {
         if(getCallingActivity()==null){say("Open Music from Video Desk to use the downloader.");return;}
         setResult(RESULT_OK,new Intent().putExtra("title",name).putExtra("artist",artist).putExtra("duration",duration).putExtra("isrc",code));finish();
     }
+    private void place(int position,int previous){
+        if(position<=0||position>=previous)return;
+        List<View> group=new ArrayList<>();
+        while(body.getChildCount()>previous){group.add(body.getChildAt(previous));body.removeViewAt(previous);}
+        for(View child:group)body.addView(child,position++);
+    }
     private void results(String term,int token,RecordingMatcher.Track ref){
         String q=term.toLowerCase(Locale.ROOT);
         int local=0;
-        if(prefs.getBoolean("Local",true)&&!category.equals("Albums"))for(MediaItem m:collection()){
+        if(prefs.getBoolean("Local",true)&&!category.equals("Albums")&&!category.equals("Artists"))for(MediaItem m:collection()){
             String meta=(m.mediaMetadata.title+" "+m.mediaMetadata.artist).toLowerCase(Locale.ROOT);
             if(Arrays.stream(q.split("\\s+")).allMatch(meta::contains)){trackTile(m);local++;}
         }
         int requests=0;
-        for(String p:providers)if((!p.equals("YouTube")||prefs.getBoolean("paired",true)&&!category.equals("Albums"))&&prefs.getBoolean("enabled:"+p,true)&&prefs.getBoolean(p,true)&&(!p.equals("Commons")||category.equals("All")||category.equals("Songs"))){
+        for(String p:providers)if((!p.equals("Gaana")||category.equals("All")||category.equals("Songs"))&&(!p.equals("YouTube")||prefs.getBoolean("paired",true)&&!category.equals("Albums"))&&prefs.getBoolean("enabled:"+p,true)&&prefs.getBoolean(p,true)&&(!p.equals("Commons")||category.equals("All")||category.equals("Songs"))){
             requests++;TextView label=text(p+"  ·  Searching…",16,accent);body.addView(label);
             io.execute(()->{
                 try{
                     List<MusicSearch.Hit> hits=p.equals("YouTube")?NativeMusic.search(getApplicationContext(),term):MusicSearch.search(p,term);
                     main.post(()->{
                         if(epoch!=token)return;
-                        label.setText(p+(hits.isEmpty()?"  ·  No results":"  ·  "+hits.size()+" found"));
+                        label.setText(p+(hits.isEmpty()?"  ·  No results":"  ·  "+hits.size()));
                         if(hits.isEmpty())return;
-                        body.addView(text(p.equals("Commons")?"Wikimedia Commons  ·  Audio":p+"  ·  Catalogue",17,ink));
-                        if(ref!=null)hits.sort(Comparator.comparingInt((MusicSearch.Hit h)->Listening.rank(ref.title,ref.artist,ref.durationMs,h.title,h.artist,h.duration)).reversed());
+                        int position=body.indexOfChild(label)+1,previous=body.getChildCount();
+                        if(ref!=null)hits.sort(Comparator.comparingInt((MusicSearch.Hit h)->MatchPolicy.rank(ref.title,ref.artist,ref.durationMs,h.title,h.artist,h.duration,15)).reversed());
                         if(category.equals("Albums")||category.equals("Artists")){
                             Map<String,List<MusicSearch.Hit>> groups=new LinkedHashMap<>();
                             for(MusicSearch.Hit h:hits)groups.computeIfAbsent(category.equals("Albums")?h.album:h.artist,k->new ArrayList<>()).add(h);
                             groups.forEach((key,list)->{if(!key.isEmpty())tile(key,list.size()+" matching songs",()->{
                                 epoch++;while(body.getChildCount()>3)body.removeViewAt(3);body.addView(text(key,18,ink));for(MusicSearch.Hit h:list)recording(h.title,h.artist,h.duration,"",h.link);
-                            },"›",null);});return;
+                            }, "›",null);});place(position,previous);return;
                         }
                         for(MusicSearch.Hit h:hits){
                             if(!h.stream.isEmpty()){
@@ -811,6 +869,7 @@ public final class MusicActivity extends Activity {
                                 pictures.put(h.title+"|"+h.artist,h.art);recording(h.title,h.artist,h.duration,"",h.link);
                             }
                         }
+                        place(position,previous);
                     });
                 }catch(Exception e){main.post(()->{if(epoch==token)label.setText(p+"  ·  Unavailable. Retry later.");});}
             });

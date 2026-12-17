@@ -21,7 +21,7 @@ final class MusicSearch {
     }
     static String get(String address)throws IOException{
         URL url=new URL(address);
-        if(!"https".equals(url.getProtocol())||!Arrays.asList("itunes.apple.com","lrclib.net","commons.wikimedia.org","open.spotify.com").contains(url.getHost()))throw new IOException();
+        if(!"https".equals(url.getProtocol())||!Arrays.asList("itunes.apple.com","www.jiosaavn.com","gaana.com","api.deezer.com","lrclib.net","commons.wikimedia.org","open.spotify.com").contains(url.getHost()))throw new IOException();
         HttpURLConnection c=(HttpURLConnection)url.openConnection();
         try{
             c.setInstanceFollowRedirects(false);c.setConnectTimeout(8000);c.setReadTimeout(12000);
@@ -37,9 +37,36 @@ final class MusicSearch {
             title=t;artist=a;source=s;duration=ms;link=page;stream=audio;
         }
     }
+    static String plain(String s){return android.text.Html.fromHtml(s,android.text.Html.FROM_HTML_MODE_COMPACT).toString().trim();}
     static List<Hit> search(String source,String q)throws Exception{
         List<Hit> hits=new ArrayList<>();
-        if(source.equals("Commons")){
+        if(source.equals("Saavn")){
+            JSONArray rows=new JSONObject(get("https://www.jiosaavn.com/api.php?__call=search.getResults&q="+Uri.encode(q)+"&_format=json&_marker=0&api_version=4&ctx=web6dot0")).getJSONArray("results");
+            for(int i=0;i<rows.length()&&hits.size()<12;i++){
+                JSONObject song=rows.getJSONObject(i),more=song.optJSONObject("more_info");
+                String url=Listening.direct(song.optString("perma_url"));
+                if(more==null||!url.startsWith("https://www.jiosaavn.com/"))continue;
+                JSONObject map=more.optJSONObject("artistMap");
+                JSONArray artists=map==null?null:map.optJSONArray("primary_artists");
+                List<String> names=new ArrayList<>();
+                if(artists!=null)for(int k=0;k<artists.length();k++)names.add(artists.getJSONObject(k).optString("name"));
+                Hit h=new Hit(plain(song.optString("title")),plain(names.isEmpty()?song.optString("subtitle"):String.join(", ",names)),source,more.optLong("duration")*1000L,url,"");
+                h.art=song.optString("image");h.album=plain(more.optString("album"));hits.add(h);
+            }
+        }else if(source.equals("Gaana")){
+            String html=get("https://gaana.com/search/"+Uri.encode(q));
+            java.util.regex.Matcher cards=java.util.regex.Pattern.compile("href=\"(/song/[A-Za-z0-9_-]+)\"[^>]*>.{0,400}?<img[^>]{0,650}?alt=\"([^\"]+)\"",java.util.regex.Pattern.DOTALL).matcher(html);
+            Set<String> seen=new HashSet<>();
+            while(cards.find()&&hits.size()<12)if(seen.add(cards.group(1)))hits.add(new Hit(plain(cards.group(2)),"Gaana",source,0,"https://gaana.com"+cards.group(1),""));
+        }else if(source.equals("Deezer")){
+            JSONArray rows=new JSONObject(get("https://api.deezer.com/search?limit=12&q="+Uri.encode(q))).getJSONArray("data");
+            for(int i=0;i<rows.length();i++){
+                JSONObject o=rows.getJSONObject(i),album=o.getJSONObject("album");
+                if(o.optLong("id")<=0)continue;
+                Hit h=new Hit(o.getString("title"),o.getJSONObject("artist").getString("name"),source,o.optLong("duration")*1000L,"https://www.deezer.com/track/"+o.optLong("id"),"");
+                h.art=album.optString("cover_medium");h.album=album.optString("title");hits.add(h);
+            }
+        }else if(source.equals("Commons")){
             String url="https://commons.wikimedia.org/w/api.php?action=query&format=json&formatversion=2&generator=search&gsrnamespace=6&gsrlimit=15&prop=imageinfo&iiprop=url%7Cmime&gsrsearch="+Uri.encode(q+" filetype:audio");
             JSONObject root=new JSONObject(get(url));
             for(int retry=1;retry<=2&&root.has("error");retry++){

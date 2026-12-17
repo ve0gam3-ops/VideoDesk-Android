@@ -98,6 +98,8 @@ public class PlaybackTest {
             Thread.sleep(1000);
             tap("⚙");tap("Extensions");capture("sources");tap("Spotify");waitFor(()->!ctx.getSharedPreferences("music_v2",0).getBoolean("paired",true),"Linked switch failed");
             tap("⌂");tap("⌕");
+            assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"Saavn")));
+            assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"Gaana")));
             assertNull(ui(()->locate(activity.getWindow().getDecorView(),"YouTube")));
             assertNull(ui(()->locate(activity.getWindow().getDecorView(),"Spotify link")));
             tap("⚙");tap("Extensions");tap("YouTube");tap("⌂");tap("⌕");
@@ -110,9 +112,9 @@ public class PlaybackTest {
             assertNotNull(ui(()->locate(activity.getWindow().getDecorView(),"StudioTest.wav")));
             tap("Lyrics");tap("Verse");
             waitFor(()->player.getCurrentPosition()>=12000,"Lyric seek failed");
-            tap("Pause");
+            tap("Ⅱ");
             waitFor(()->!player.isPlaying(),"Pause failed");
-            tap("Play");
+            tap("▶");
             waitFor(()->player.isPlaying(),"Resume failed");
             tap("⌂");tap("⌕");
             ui(()->{

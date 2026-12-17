@@ -35,6 +35,8 @@ jobs:
           P=app/src/main/java/com/videodesk/android
           javac -encoding UTF-8 --release 8 -d /tmp/vd-classes "$P/RecordingMatcher.java" "$P/AudioIdentity.java" "$P/MusicSourcePolicy.java" validation/MatchingSmoke.java "$P/AudioRank.java" validation/AudioRankTest.java
           javac --release 8 -cp /tmp/vd-classes -d /tmp/vd-classes "$P/Listening.java" "$P/SongRules.java" validation/SongRulesTest.java
+          javac --release 8 -d /tmp/vd-classes "$P/MatchPolicy.java" validation/MatchPolicyTest.java
+          java -cp /tmp/vd-classes com.videodesk.android.MatchPolicyTest validation/decisions.csv
           java -cp /tmp/vd-classes com.videodesk.android.SongRulesTest
           java -cp /tmp/vd-classes com.videodesk.android.MatchingSmoke
           java -cp /tmp/vd-classes com.videodesk.android.AudioRankTest
@@ -97,7 +99,7 @@ jobs:
           VD_STORE_PASSWORD: ${{ secrets.VD_STORE_PASSWORD }}
           VD_KEY_ALIAS: ${{ secrets.VD_KEY_ALIAS }}
           VD_KEY_PASSWORD: ${{ secrets.VD_KEY_PASSWORD }}
-          VD_VERSION_CODE: '21'
+          VD_VERSION_CODE: '22'
           VD_VERSION_NAME: '2.1.0'
         run: |
           set -euo pipefail
@@ -122,7 +124,7 @@ jobs:
               assert required <= files, required-files
           PY
           "$ANDROID_HOME/build-tools/35.0.0/aapt" dump badging VideoDesk.apk > "$RUNNER_TEMP/badging.txt"
-          grep "^package: name='com.videodesk.android' versionCode='21' versionName='2.1.0'" "$RUNNER_TEMP/badging.txt"
+          grep "^package: name='com.videodesk.android' versionCode='22' versionName='2.1.0'" "$RUNNER_TEMP/badging.txt"
           sha256sum VideoDesk.apk | tee VideoDesk.apk.sha256
       - uses: actions/upload-artifact@v4
         with:
