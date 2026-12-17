@@ -8,7 +8,7 @@ permissions:
 jobs:
   playback:
     runs-on: ubuntu-latest
-    timeout-minutes: 22
+    timeout-minutes: 28
     steps:
       - uses: actions/checkout@v4
       - name: Include official ML Kit translation attribution

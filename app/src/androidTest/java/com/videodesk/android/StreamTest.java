@@ -47,6 +47,8 @@ public final class StreamTest {
                 if("started".equals(status))played++;
                 writer.println("\""+u.replace("\"","%22")+"\","+status+","+(android.os.SystemClock.elapsedRealtime()-start));writer.flush();
                 if(status.equals("HTTP 429"))break;
+                ui(()->{p.stop();p.clearMediaItems();return true;});
+                if(count<50)Thread.sleep(8000);
             }
         }finally{ui(()->{p.release();return true;});}
         System.out.println("Playback sample "+played+" of "+count);
