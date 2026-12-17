@@ -39,6 +39,7 @@ jobs:
           sudo udevadm trigger --name-match=kvm
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-35' 'build-tools;35.0.0' 'ndk;27.2.12479018' 'cmake;3.22.1'
           sed -i "s/abiFilters 'arm64-v8a'/abiFilters 'x86_64'/" app/build.gradle
+          python3 validation/public50.py
           gradle assembleDebug assembleDebugAndroidTest --stacktrace
       - uses: reactivecircus/android-emulator-runner@v2
         with:
@@ -51,10 +52,13 @@ jobs:
             adb exec-out cat /sdcard/Pictures/VDTests/player.png > player.png
             adb exec-out cat /sdcard/Pictures/VDTests/results.png > results.png
             adb exec-out cat /sdcard/Pictures/VDTests/sources.png > sources.png
+            adb exec-out cat /sdcard/Download/audio50.csv > audio50.csv
       - uses: actions/upload-artifact@v4
         with:
           name: MusicScreens
-          path: '*.png' 
+          path: |
+            *.png
+            audio50.csv
       - name: Show test report
         if: always()
         run: find app/build/outputs/androidTest-results -name '*.xml' -exec head -c 4000 {} \; || true
